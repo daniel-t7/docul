@@ -4,7 +4,12 @@ import { StyleProp, ViewStyle } from 'react-native';
 
 export type PdfSource =
   | string
-  | { uri: string; headers?: Record<string, string>; password?: string };
+  | {
+      uri?: string;
+      data?: string;
+      headers?: Record<string, string>;
+      password?: string;
+    };
 
 export type PdfLoadEvent = { nativeEvent: { numberOfPages: number } };
 export type PdfPageChangeEvent = { nativeEvent: { page: number } };

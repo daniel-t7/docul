@@ -1,0 +1,4 @@
+# Generated iOS PDFium artifacts — regenerate with
+# cpp/scripts/make-ios-xcframework.sh after cpp/scripts/fetch-pdfium.sh --platform ios
+ios/pdfium.xcframework/
+ios/pdfium/
