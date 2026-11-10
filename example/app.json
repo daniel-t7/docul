@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "docul-example",
+    "slug": "docul-example",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "ios": {
+      "bundleIdentifier": "com.docul.example"
+    },
+    "android": {
+      "package": "com.docul.example"
+    }
+  }
+}

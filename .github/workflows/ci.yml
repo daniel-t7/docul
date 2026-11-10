@@ -1,0 +1,93 @@
+name: docul CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --runInBand
+      - run: npm run build
+      - run: npm pack --dry-run
+
+  cpp:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch host PDFium
+        working-directory: cpp
+        run: ./scripts/fetch-pdfium.sh --platform host
+      - name: Configure + build (debug, release, asan, tsan)
+        working-directory: cpp
+        run: |
+          for preset in debug release debug-asan debug-tsan; do
+            cmake --preset "$preset"
+            cmake --build --preset "$preset" --parallel
+          done
+      - name: Test (all presets)
+        working-directory: cpp
+        run: |
+          for preset in debug release debug-asan debug-tsan; do
+            ctest --test-dir "build/$preset" --output-on-failure
+          done
+
+  android:
+    name: Android compile (example app)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: example/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install example dependencies
+        working-directory: example
+        run: npm install
+      - name: Prebuild Android project
+        working-directory: example
+        run: npx expo prebuild --platform android --no-install
+      - name: Build debug APK
+        working-directory: example/android
+        run: ./gradlew assembleDebug --no-daemon
+
+  ios:
+    name: iOS compile (example app)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: example/package-lock.json
+      - name: Fetch PDFium + xcframework
+        run: |
+          bash cpp/scripts/fetch-pdfium.sh --platform ios
+          bash cpp/scripts/make-ios-xcframework.sh
+      - name: Install example dependencies
+        working-directory: example
+        run: npm install
+      - name: Prebuild iOS project
+        working-directory: example
+        run: npx expo prebuild --platform ios --no-install
+      - name: Build for simulator
+        working-directory: example/ios
+        run: |
+          pod install
+          xcodebuild -workspace docul-example.xcworkspace \
+            -scheme docul-example \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug build
