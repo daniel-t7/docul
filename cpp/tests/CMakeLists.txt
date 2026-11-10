@@ -39,6 +39,7 @@ add_executable(docul_unit_tests
   unit/bitmap_lifetime_test.cpp
   unit/bitmap_cache_test.cpp
   unit/thumbnail_test.cpp
+  unit/advanced_test.cpp
   unit/golden_test.cpp
 )
 target_link_libraries(docul_unit_tests PRIVATE docul::docul_core GTest::gtest_main)

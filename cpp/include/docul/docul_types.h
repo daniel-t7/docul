@@ -75,6 +75,21 @@ typedef struct docul_pixel_view {
   int32_t stride;
   docul_pixel_format format;
 } docul_pixel_view;
+typedef docul_bool (*docul_cancel_callback)(void* user);
+
+typedef struct docul_text_match {
+  int32_t index;
+  int32_t count;
+} docul_text_match;
+
+typedef struct docul_link_info {
+  float left;
+  float top;
+  float right;
+  float bottom;
+  int32_t destination_page;
+  char uri[1024];
+} docul_link_info;
 
 #ifdef __cplusplus
 }

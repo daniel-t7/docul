@@ -14,6 +14,7 @@
 #define DOCUL_DOCUMENT_HPP_
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -27,6 +28,11 @@
 namespace docul {
 
 struct DocumentImpl;  // internal, defined in src/document_impl.hpp
+struct TextMatch;
+struct Link;
+Result<std::string> extract_text(const class Document&, int);
+Result<std::vector<TextMatch>> find_text(const class Document&, int, std::string_view);
+Result<std::vector<Link>> enumerate_links(const class Document&, int);
 
 class Document {
  public:
@@ -81,6 +87,12 @@ class Document {
   void clear_bitmap_cache();
 
  private:
+  friend Result<std::string> extract_text(const Document&, int);
+  friend Result<std::vector<TextMatch>> find_text(const Document&, int,
+                                                  std::string_view);
+  friend Result<std::vector<Link>> enumerate_links(const Document&, int);
+  friend Result<RenderedBitmap> render_progressive(
+      Document&, const RenderRequest&, const std::function<bool()>&);
   Document() = default;
 
   std::unique_ptr<DocumentImpl> impl_;

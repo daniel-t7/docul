@@ -14,12 +14,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
 #include "docul/error.hpp"
 
 namespace docul {
+
+class Document;
 
 class BitmapPayload;  // internal, defined in src/bitmap_payload.hpp
 
@@ -78,6 +81,10 @@ struct RenderRequest {
     return request;
   }
 };
+
+class RenderedBitmap;
+Result<RenderedBitmap> render_progressive(
+    Document&, const RenderRequest&, const std::function<bool()>&);
 
 // Region in **display points**: origin top-left, y down. The coordinate space
 // is the one produced by the request's additional `rotation`: for odd quarter
@@ -158,6 +165,8 @@ class RenderedBitmap {
 
  private:
   friend class Document;
+  friend Result<RenderedBitmap> render_progressive(
+      Document&, const RenderRequest&, const std::function<bool()>&);
   RenderedBitmap(std::shared_ptr<BitmapPayload> payload, ThumbnailSource source);
 
   std::shared_ptr<BitmapPayload> payload_;

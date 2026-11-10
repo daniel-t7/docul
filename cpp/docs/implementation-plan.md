@@ -495,6 +495,11 @@ CI (later phase, noted for completeness): GitHub Actions — host tests on macOS
       Xcode/Android SDK.
 
 ### Phase 6 — advanced core
+- [x] Text extraction and search through `fpdf_text.h`, exposed in C++ and C ABI.
+- [x] Link enumeration with page rectangles, URI actions, and internal destinations.
+- [x] Progressive rendering and cancellation (`fpdf_progressive.h`) with
+      callback-driven C++ and C ABI entry points.
+- [x] Advanced-core unit coverage for extraction, search validation, and links.
 Progressive rendering (`fpdf_progressive.h`), linearized remote loading (`fpdf_dataavail.h`),
 text extraction/search (`fpdf_text.h`), links (`fpdf_doc.h`), cancellation.
 

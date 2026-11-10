@@ -48,6 +48,7 @@ add_library(docul_core STATIC
   src/bitmap_cache.cpp
   src/renderer.cpp
   src/thumbnail.cpp
+  src/advanced.cpp
   src/c_abi.cpp
 )
 add_library(docul::docul_core ALIAS docul_core)

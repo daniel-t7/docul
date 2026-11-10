@@ -21,6 +21,8 @@ DOCUL_API docul_result docul_get_page_size(docul_document*, int32_t, float*, flo
 DOCUL_API docul_bitmap* docul_render_page(docul_document*, const docul_render_params*);
 DOCUL_API docul_bitmap* docul_render_thumbnail(docul_document*, int32_t, uint32_t,
                                                 docul_pixel_format);
+DOCUL_API docul_bitmap* docul_render_page_progressive(
+    docul_document*, const docul_render_params*, docul_cancel_callback, void*);
 DOCUL_API docul_result docul_bitmap_destroy(docul_bitmap*);
 DOCUL_API docul_result docul_bitmap_get_info(docul_bitmap*, docul_bitmap_info*);
 DOCUL_API docul_result docul_bitmap_lock(docul_bitmap*, const docul_pixel_view**);
@@ -28,6 +30,12 @@ DOCUL_API docul_result docul_view_release(const docul_pixel_view*);
 
 DOCUL_API docul_result docul_cache_configure(docul_engine*, size_t, uint32_t);
 DOCUL_API docul_result docul_cache_clear(docul_engine*);
+DOCUL_API docul_result docul_extract_text(docul_document*, int32_t, char*, uint32_t,
+                                           uint32_t*);
+DOCUL_API docul_result docul_find_text(docul_document*, int32_t, const char*,
+                                       docul_text_match*, uint32_t, uint32_t*);
+DOCUL_API docul_result docul_get_links(docul_document*, int32_t, docul_link_info*,
+                                       uint32_t, uint32_t*);
 
 #ifdef __cplusplus
 }

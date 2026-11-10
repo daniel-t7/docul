@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "docul/document.hpp"
+#include "docul/advanced.hpp"
 
 struct docul_engine {
   size_t budget = 96u * 1024u * 1024u;
@@ -184,6 +185,27 @@ docul_bitmap* docul_render_thumbnail(docul_document* document, int32_t page,
   std::lock_guard lock(registry_mutex); bitmaps.insert(bitmap); return bitmap;
 }
 
+docul_bitmap* docul_render_page_progressive(docul_document* document,
+                                            const docul_render_params* params,
+                                            docul_cancel_callback callback,
+                                            void* user) {
+  if (!document || document->closed || !params) {
+    result(Error(docul_error::invalid_handle, "document or parameters are invalid"));
+    return nullptr;
+  }
+  RenderRequest request;
+  request.page_index = params->page_index; request.scale = params->scale;
+  request.rotation = params->rotation; request.flags = params->flags;
+  request.format = format(params->format);
+  auto rendered = render_progressive(*document->value, request, [callback, user] {
+    return callback && callback(user) != 0;
+  });
+  if (!rendered) { result(rendered.error()); return nullptr; }
+  auto* bitmap = new (std::nothrow) docul_bitmap{rendered.take(), false};
+  if (!bitmap) { result(Error(docul_error::out_of_memory, "bitmap allocation failed")); return nullptr; }
+  std::lock_guard lock(registry_mutex); bitmaps.insert(bitmap); return bitmap;
+}
+
 docul_result docul_bitmap_destroy(docul_bitmap* bitmap) {
   if (!bitmap) return invalid("bitmap is destroyed");
   {
@@ -255,6 +277,64 @@ docul_result docul_cache_clear(docul_engine* engine) {
   if (!engine) return invalid("engine is invalid");
   std::lock_guard lock(engine->mutex);
   for (auto* document : engine->documents) if (!document->closed) document->value->clear_bitmap_cache();
+  return ok();
+}
+
+docul_result docul_extract_text(docul_document* document, int32_t page,
+                                char* buffer, uint32_t capacity,
+                                uint32_t* required) {
+  if (!document || document->closed || !buffer || !required) {
+    return result(Error(docul_error::invalid_argument, "text output is invalid"));
+  }
+  auto text = extract_text(*document->value, page);
+  if (!text) return result(text.error());
+  *required = static_cast<uint32_t>(text.value().size() + 1);
+  if (capacity < *required) {
+    return result(Error(docul_error::invalid_argument, "text buffer is too small"));
+  }
+  std::memcpy(buffer, text.value().c_str(), *required);
+  return ok();
+}
+
+docul_result docul_find_text(docul_document* document, int32_t page,
+                             const char* query, docul_text_match* matches,
+                             uint32_t capacity, uint32_t* required) {
+  if (!document || document->closed || !query || !required) {
+    return result(Error(docul_error::invalid_argument, "text search arguments are invalid"));
+  }
+  auto found = find_text(*document->value, page, query);
+  if (!found) return result(found.error());
+  *required = static_cast<uint32_t>(found.value().size());
+  if (capacity < *required || (!matches && *required != 0)) {
+    return result(Error(docul_error::invalid_argument, "match buffer is too small"));
+  }
+  for (uint32_t i = 0; i < *required; ++i) {
+    matches[i].index = found.value()[i].index;
+    matches[i].count = found.value()[i].count;
+  }
+  return ok();
+}
+
+docul_result docul_get_links(docul_document* document, int32_t page,
+                             docul_link_info* links, uint32_t capacity,
+                             uint32_t* required) {
+  if (!document || document->closed || !required) {
+    return result(Error(docul_error::invalid_argument, "link output is invalid"));
+  }
+  auto found = enumerate_links(*document->value, page);
+  if (!found) return result(found.error());
+  *required = static_cast<uint32_t>(found.value().size());
+  if (capacity < *required || (!links && *required != 0)) {
+    return result(Error(docul_error::invalid_argument, "link buffer is too small"));
+  }
+  for (uint32_t i = 0; i < *required; ++i) {
+    const auto& source = found.value()[i];
+    links[i] = {};
+    links[i].left = source.left; links[i].top = source.top;
+    links[i].right = source.right; links[i].bottom = source.bottom;
+    links[i].destination_page = source.destination_page;
+    std::strncpy(links[i].uri, source.uri.c_str(), sizeof(links[i].uri) - 1);
+  }
   return ok();
 }
 

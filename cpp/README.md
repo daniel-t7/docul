@@ -29,3 +29,8 @@ per-engine cache before opening documents with `docul_cache_configure()`.
 
 The exported C symbols are marked with `DOCUL_API` so the same header can be
 used by shared-library wrappers on Windows, macOS, Android, and iOS.
+
+Advanced core APIs in `docul/advanced.hpp` provide UTF-8 text extraction,
+substring search, link enumeration, and callback-cancellable progressive
+rendering. The equivalent C functions use caller-owned output buffers and
+return the required size when a buffer is too small.
