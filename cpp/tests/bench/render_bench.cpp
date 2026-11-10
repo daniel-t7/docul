@@ -75,8 +75,9 @@ int main(int argc, char** argv) {
   constexpr int kIterations = 50;
 
   const auto render_2x = [&] {
-    auto rendered =
-        document.render(docul::RenderRequest::for_scale(0, 2.0f));
+    auto request = docul::RenderRequest::for_scale(0, 2.0f);
+    request.no_cache = true;
+    auto rendered = document.render(request);
     if (!rendered.ok()) {
       std::fprintf(stderr, "render failed: %s\n",
                    rendered.error().message().c_str());

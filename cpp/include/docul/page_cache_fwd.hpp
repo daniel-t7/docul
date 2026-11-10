@@ -16,6 +16,15 @@ struct PageCacheStats {
   size_t evictions = 0;
 };
 
+struct BitmapCacheStats {
+  size_t hits = 0;
+  size_t misses = 0;
+  size_t evictions = 0;
+  size_t evicted_bytes = 0;
+  size_t bytes = 0;
+  size_t entries = 0;
+};
+
 }  // namespace docul
 
 #endif  // DOCUL_PAGE_CACHE_FWD_HPP_

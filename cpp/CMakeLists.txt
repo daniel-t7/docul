@@ -45,6 +45,7 @@ add_library(docul_core STATIC
   src/page.cpp
   src/page_cache.cpp
   src/bitmap_payload.cpp
+  src/bitmap_cache.cpp
   src/renderer.cpp
   src/thumbnail.cpp
 )

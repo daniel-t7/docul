@@ -63,7 +63,9 @@ TEST_F(BitmapLifetimeTest, CopyHandleSharesAndKeepsPayloadAlive) {
   RenderedBitmap copy;
   std::vector<uint8_t> pixels;
   {
-    auto rendered = doc.render(RenderRequest::for_scale(0, 0.5f));
+    RenderRequest request = RenderRequest::for_scale(0, 0.5f);
+    request.no_cache = true;
+    auto rendered = doc.render(request);
     ASSERT_TRUE(rendered.ok()) << rendered.error().message();
     copy = rendered.value();
     pixels = copy.copy_pixels();
@@ -118,7 +120,9 @@ TEST_F(BitmapLifetimeTest, DeferredDisposeQueueIsDrained) {
   const uint64_t before = DisposeQueue::instance().destroyed();
 
   {
-    auto rendered = doc.render(RenderRequest::for_scale(0, 0.5f));
+    RenderRequest request = RenderRequest::for_scale(0, 0.5f);
+    request.no_cache = true;
+    auto rendered = doc.render(request);
     ASSERT_TRUE(rendered.ok()) << rendered.error().message();
   }
 

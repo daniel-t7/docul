@@ -9,6 +9,7 @@
 #include <fpdfview.h>
 
 #include "bitmap_payload.hpp"
+#include "bitmap_cache.hpp"
 #include "document_impl.hpp"
 #include "pdfium_global.hpp"
 
@@ -47,6 +48,10 @@ struct OutputDims {
   int width = 0;
   int height = 0;
 };
+
+int scale_bucket(double scale) {
+  return static_cast<int>(std::llround(scale * 10.0));
+}
 
 // Converts a requested scale into integer pixel dimensions, applying the
 // safety clamps. `scale` in the result is the scale actually used.
@@ -223,6 +228,40 @@ Result<RenderedBitmap> Document::render(const RenderRequest& request) {
         docul_error::invalid_argument, "render: scale must be finite and > 0");
   }
 
+  BitmapCacheKey cache_key;
+  bool cacheable = !request.no_cache;
+  if (cacheable) {
+    auto size = page_size_points(request.page_index);
+    if (!size) {
+      return Result<RenderedBitmap>::failure(size.error());
+    }
+    const auto quarter_for_key = quarter.value();
+    const float base_w = (quarter_for_key % 2) != 0 ? size.value().height
+                                                    : size.value().width;
+    const float base_h = (quarter_for_key % 2) != 0 ? size.value().width
+                                                    : size.value().height;
+    const double scale =
+        request.use_target_size
+            ? scale_for_target(base_w, base_h, request.width_px,
+                               request.height_px)
+            : static_cast<double>(request.scale);
+    auto dims = output_dims_for(base_w, base_h, scale);
+    if (!dims) {
+      return Result<RenderedBitmap>::failure(dims.error());
+    }
+    cache_key = BitmapCacheKey{request.page_index,
+                               dims.value().width,
+                               dims.value().height,
+                               scale_bucket(scale),
+                               request.rotation,
+                               static_cast<uint32_t>(pdfium_flags(request.flags)),
+                               request.format};
+    if (PayloadPtr cached = impl_->bitmaps->find(cache_key)) {
+      return Result<RenderedBitmap>::success(
+          RenderedBitmap(std::move(cached), ThumbnailSource::rendered));
+    }
+  }
+
   PayloadPtr payload;
   {
     PdfiumLock lock(impl_->global.mutex());
@@ -263,7 +302,15 @@ Result<RenderedBitmap> Document::render(const RenderRequest& request) {
   }
   RenderedBitmap bitmap(std::move(payload), ThumbnailSource::rendered);
   if (request.format == PixelFormat::rgba) {
-    return bitmap.to_rgba();  // pure-memory swizzle, outside the PDFium lock
+    auto converted = bitmap.to_rgba();
+    if (!converted) {
+      return converted;
+    }
+    bitmap = converted.take();
+  }
+  if (cacheable) {
+    impl_->bitmaps->insert(cache_key, bitmap.payload_);
+    DisposeQueue::instance().drain();
   }
   return Result<RenderedBitmap>::success(std::move(bitmap));
 }

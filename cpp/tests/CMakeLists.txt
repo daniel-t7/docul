@@ -37,6 +37,7 @@ add_executable(docul_unit_tests
   unit/render_test.cpp
   unit/region_test.cpp
   unit/bitmap_lifetime_test.cpp
+  unit/bitmap_cache_test.cpp
   unit/thumbnail_test.cpp
   unit/golden_test.cpp
 )

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "docul/page.hpp"
+#include "bitmap_cache.hpp"
 #include "page_cache.hpp"
 #include "pdfium_global.hpp"
 
@@ -36,7 +37,8 @@ struct DocumentImpl {
 
   std::vector<uint8_t> memory_buffer;  // alive while `doc` is open
   void* doc = nullptr;                 // FPDF_DOCUMENT handle
-  std::unique_ptr<PageCache> pages;    // declared last → destroyed first
+  std::unique_ptr<PageCache> pages;
+  std::unique_ptr<BitmapCache> bitmaps;
 };
 
 }  // namespace docul

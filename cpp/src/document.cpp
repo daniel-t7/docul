@@ -10,6 +10,10 @@
 
 namespace docul {
 
+namespace {
+constexpr size_t kDefaultBitmapCacheBudget = 96u * 1024u * 1024u;
+}
+
 DocumentImpl::~DocumentImpl() {
   // Order (implementation-plan §4.2): close cached pages, close the
   // document, then drop the library reference. All under the PDFium lock —
@@ -17,6 +21,10 @@ DocumentImpl::~DocumentImpl() {
   if (pages) {
     pages->clear();
     pages.reset();
+  }
+  if (bitmaps) {
+    bitmaps->clear();
+    bitmaps.reset();
   }
   if (doc) {
     PdfiumLock lock(global.mutex());
@@ -100,6 +108,8 @@ Result<Document> Document::open_file(std::string_view path_utf8,
         return Result<Page>::success(Page(index, page));
       },
       kDefaultPageCacheCapacity);
+  document.impl_->bitmaps =
+      std::make_unique<BitmapCache>(kDefaultBitmapCacheBudget);
   return Result<Document>::success(std::move(document));
 }
 
@@ -140,6 +150,7 @@ Result<Document> Document::open_memory(std::vector<uint8_t> bytes,
         return Result<Page>::success(Page(index, page));
       },
       kDefaultPageCacheCapacity);
+  impl->bitmaps = std::make_unique<BitmapCache>(kDefaultBitmapCacheBudget);
   document.impl_ = std::move(impl);
   return Result<Document>::success(std::move(document));
 }
@@ -205,6 +216,26 @@ size_t Document::cached_page_count() const {
 const PageCacheStats& Document::page_cache_stats() const {
   static const PageCacheStats kEmpty{};
   return impl_ ? impl_->pages->stats() : kEmpty;
+}
+
+void Document::set_bitmap_cache_budget(size_t budget_bytes) {
+  if (impl_) {
+    impl_->bitmaps->set_budget(budget_bytes);
+  }
+}
+
+size_t Document::bitmap_cache_budget() const {
+  return impl_ ? impl_->bitmaps->budget() : 0;
+}
+
+BitmapCacheStats Document::bitmap_cache_stats() const {
+  return impl_ ? impl_->bitmaps->stats() : BitmapCacheStats{};
+}
+
+void Document::clear_bitmap_cache() {
+  if (impl_) {
+    impl_->bitmaps->clear();
+  }
 }
 
 }  // namespace docul

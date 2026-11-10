@@ -73,6 +73,13 @@ class Document {
   size_t cached_page_count() const;
   const PageCacheStats& page_cache_stats() const;
 
+  // Configure the per-document rendered-bitmap cache. A zero budget disables
+  // retention while preserving correct rendering behavior.
+  void set_bitmap_cache_budget(size_t budget_bytes);
+  size_t bitmap_cache_budget() const;
+  BitmapCacheStats bitmap_cache_stats() const;
+  void clear_bitmap_cache();
+
  private:
   Document() = default;
 
