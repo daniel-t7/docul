@@ -1,0 +1,6 @@
+# cpp build artifacts
+build/
+
+# pinned PDFium binaries — fetched by scripts/fetch-pdfium.sh
+# (pins + checksums live in third_party/pdfium.version, which IS committed)
+third_party/pdfium/

@@ -1,0 +1,26 @@
+# docul — pinned PDFium prebuilt distribution
+# Source: https://github.com/bblanchon/pdfium-binaries (auto-rebuilt weekly)
+#
+# Bump procedure:
+#   1. Pick a tag (https://github.com/bblanchon/pdfium-binaries/releases)
+#   2. Update PDFIUM_TAG / PDFIUM_VERSION and the sha256 column below
+#      (digests are listed on the release page / GitHub API)
+#   3. Run: scripts/fetch-pdfium.sh --platform host --force
+#   4. Re-run golden-image tests; re-baseline hashes if render output changed.
+PDFIUM_TAG=chromium/8152
+PDFIUM_VERSION=159.0.8152.0
+PDFIUM_BASE_URL=https://github.com/bblanchon/pdfium-binaries/releases/download
+
+# <install-dir> <archive> <sha256>
+# host (macOS) — unit + golden tests, local dev
+mac-arm64          pdfium-mac-arm64.tgz          30b0c3f55448840f0947b54bedbe35185bbaccbadd35b8cd960270d6fa6caf80
+mac-x64            pdfium-mac-x64.tgz            acb975e637ffa1f41430205c62baacac70e34b60811e22fc0e0274dfcd601fcc
+# android (arm, arm64, x64, x86)
+android-arm        pdfium-android-arm.tgz        026644bb11653491e89ea2f9af490b5d765127bdb1c94aadc27bb3652ed34898
+android-arm64      pdfium-android-arm64.tgz      97085db0665639f2c7d5453d3b982b16c6bbb450f4c5170a3cf7ec0df7575ab9
+android-x64        pdfium-android-x64.tgz        25436b6e5a761b92faae592edcf6c355a802860e842bd34c73cf9f519c9c3e43
+android-x86        pdfium-android-x86.tgz        1634cdd043de5df3c59b8a919cfb1ae652dbf00d26cf10019adba8991800605d
+# ios (ship pdfium.framework, not the dylib — App Store requirement)
+ios-device-arm64   pdfium-ios-device-arm64.tgz   720108deb507122b46ffc9478436790318a07fbeeb835275f140d99069ea2845
+ios-simulator-arm64 pdfium-ios-simulator-arm64.tgz 4d5d0dfdf7465a249831c7c64ad40ea6c8d1fdad748b6db5ee581e18ebbf4884
+ios-simulator-x64  pdfium-ios-simulator-x64.tgz  d21aa22f5be106b72fc6da8dffc5ef30496a4ebf24e6f57813c23d8cf26200bd
