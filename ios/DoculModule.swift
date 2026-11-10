@@ -111,10 +111,34 @@ private func doculError() -> (code: Int32, message: String) {
   return (result.code, message)
 }
 
-// Opens a document from a DoculSource record. Returns nil on failure; the
-// caller reads docul_last_error for details.
-private func doculOpen(engine: OpaquePointer, source: DoculSource) -> OpaquePointer? {
+// Maps bridge-level download failures to stable event codes. Core error
+// codes (DOCUL_FILE=2, DOCUL_FORMAT=3, DOCUL_PASSWORD=4, ...) pass through
+// unchanged; 200+ codes are reserved for the networking layer.
+private func doculBridgeError(_ error: Error) -> (code: Int, message: String) {
+  switch error {
+  case DoculRemoteError.network(let message): return (200, message)
+  case DoculRemoteError.cancelled: return (201, "download cancelled")
+  case DoculRemoteError.invalidResponse(let status):
+    return (202, "invalid response (HTTP \(status))")
+  case DoculRemoteError.cache(let message): return (203, message)
+  default: return (200, error.localizedDescription)
+  }
+}
+
+// Opens a document from a DoculSource record. Returns nil for unsupported
+// sources; throws DoculRemoteError for download failures. Core failures are
+// reported through docul_last_error.
+private func doculOpen(engine: OpaquePointer, source: DoculSource,
+                       taskBox: DoculDownloadTaskBox) throws -> OpaquePointer? {
   if let data = source.data, let bytes = Data(base64Encoded: data) {
+    return bytes.withUnsafeBytes { raw in
+      docul_open_memory(engine, raw.baseAddress, raw.count, source.password)
+    }
+  }
+  if source.uri.hasPrefix("https://"),
+     let url = URL(string: source.uri) {
+    let bytes = try DoculRemoteCache.shared.fetch(
+      url: url, headers: source.headers ?? [:], taskBox: taskBox)
     return bytes.withUnsafeBytes { raw in
       docul_open_memory(engine, raw.baseAddress, raw.count, source.password)
     }
@@ -125,7 +149,6 @@ private func doculOpen(engine: OpaquePointer, source: DoculSource) -> OpaquePoin
   if source.uri.hasPrefix("/") {
     return docul_open_file(engine, source.uri, source.password)
   }
-  // Remote URLs are handled by the networking layer (Phase 9).
   return nil
 }
 
@@ -180,6 +203,7 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
   private var wantedPages = Set<Int>()
   private var lastReportedPage = -1
   private var lastLayoutWidth: CGFloat = 0
+  private var downloadBox = DoculDownloadTaskBox()
 
   var maxZoom: CGFloat = 5 {
     didSet { scrollView.maximumZoomScale = maxZoom }
@@ -224,7 +248,8 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
 
   func open(source: DoculSource) {
     closeDocument()
-    statusLabel.text = "Loading PDF..."
+    downloadBox = DoculDownloadTaskBox()
+    statusLabel.text = source.uri.hasPrefix("http") ? "Downloading PDF..." : "Loading PDF..."
     generation += 1
     let ticket = generation
 
@@ -242,7 +267,19 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
   }
 
   private func openDocument(engine: OpaquePointer, source: DoculSource, ticket: Int) {
-    guard let document = doculOpen(engine: engine, source: source) else {
+    let opened: OpaquePointer?
+    do {
+      opened = try doculOpen(engine: engine, source: source, taskBox: downloadBox)
+    } catch {
+      let mapped = doculBridgeError(error)
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.generation == ticket else { return }
+        self.statusLabel.text = "Unable to load PDF"
+        self.onError(["code": mapped.code, "message": mapped.message])
+      }
+      return
+    }
+    guard let document = opened else {
       let error = doculError()
       DispatchQueue.main.async { [weak self] in
         guard let self, self.generation == ticket else { return }
@@ -451,6 +488,7 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
 
   private func closeDocument() {
     generation += 1
+    downloadBox.cancel()
     if let document {
       self.document = nil
       queue.async {
@@ -491,6 +529,7 @@ public final class DoculThumbnailView: ExpoView {
   private let imageView = UIImageView()
   private let queue = DispatchQueue(label: "docul.thumbnail", qos: .userInitiated)
   private var generation = 0
+  private var downloadBox = DoculDownloadTaskBox()
 
   var source: DoculSource?
   var page: Int = 0
@@ -513,6 +552,7 @@ public final class DoculThumbnailView: ExpoView {
   func reload() {
     guard let source else { return }
     closeDocument()
+    downloadBox = DoculDownloadTaskBox()
     generation += 1
     let ticket = generation
     let page = self.page
@@ -527,7 +567,18 @@ public final class DoculThumbnailView: ExpoView {
       DoculEngine.shared.acquireOperation()
       defer { DoculEngine.shared.releaseOperation() }
 
-      guard let document = doculOpen(engine: engine, source: source) else {
+      let opened: OpaquePointer?
+      do {
+        opened = try doculOpen(engine: engine, source: source, taskBox: downloadBox)
+      } catch {
+        let mapped = doculBridgeError(error)
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.generation == ticket else { return }
+          self.onError(["code": mapped.code, "message": mapped.message])
+        }
+        return
+      }
+      guard let document = opened else {
         let error = doculError()
         DispatchQueue.main.async { [weak self] in
           guard let self, self.generation == ticket else { return }
@@ -577,6 +628,7 @@ public final class DoculThumbnailView: ExpoView {
 
   private func closeDocument() {
     generation += 1
+    downloadBox.cancel()
     imageView.image = nil
   }
 

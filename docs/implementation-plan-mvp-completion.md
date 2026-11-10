@@ -92,20 +92,35 @@ criteria remain validation work because this host has no Xcode or Android SDK.
 
 ## Phase 9 — Networking and document lifecycle
 
-- [ ] Add one shared source-resolution contract for local paths, `file://`, and
-  HTTPS URLs.
-- [ ] Implement HTTPS downloads with custom headers, timeout, cancellation, and
+- [x] Add one shared source-resolution contract for local paths, `file://`,
+  `content://`, and HTTPS URLs (`uri`/`data`/`headers`/`password`).
+- [x] Implement HTTPS downloads with custom headers, timeout, cancellation, and
   response validation.
-- [ ] Cache downloaded bytes in the platform temporary/cache directory using a
+- [x] Cache downloaded bytes in the platform temporary/cache directory using a
   stable key and bounded cleanup policy.
-- [ ] Pass the configured password to the core and distinguish password,
+- [x] Pass the configured password to the core and distinguish password,
   format, network, and cancellation errors.
-- [ ] Prevent duplicate downloads and ensure a replaced source cancels all old
+- [x] Prevent duplicate downloads and ensure a replaced source cancels all old
   work.
 
 **Exit criteria:** remote public and header-protected fixtures load on both
 platforms; offline reuse works from the local cache; failures produce stable
 error codes.
+
+**Status:** implementation complete on both platforms. iOS adds `DoculRemoteCache.swift`
+(URLSession download, SHA-256 key over URL+sorted headers, per-key lock
+dedup, 100 MB oldest-first eviction, `DoculDownloadTaskBox` cancellation);
+Android adds `DoculRemoteCache.kt` (HttpURLConnection, same key/dedup/eviction
+scheme, `AtomicReference<HttpURLConnection>` disconnect cancellation). Both
+map download failures to bridge codes 200 network / 201 cancelled /
+202 invalid response / 203 cache while core codes (file, format, password)
+pass through. `headers` is now forwarded on Android. Both platforms enforce
+HTTPS for remote sources, and waiting on a per-key deduplication lock is
+polling-cancellable so source replacement does not wait for another request's
+download. Remote public/header-protected fixtures, offline cache reuse,
+cancellation, and stable error mappings still require platform integration
+tests; device validation remains pending because this host has no Xcode or
+Android SDK.
 
 ## Phase 10 — API and regression coverage
 

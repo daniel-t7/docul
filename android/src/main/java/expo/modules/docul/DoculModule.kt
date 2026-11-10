@@ -22,6 +22,8 @@ import java.net.URI
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import java.net.HttpURLConnection
 
 class DoculModule : Module() {
   override fun definition() = ModuleDefinition {
@@ -39,6 +41,7 @@ class DoculModule : Module() {
           uri = source["uri"] as? String,
           password = source["password"] as? String,
           data = source["data"] as? String,
+          headers = sourceHeaders(source),
         )
       }
       Prop("maxZoom") { view: DoculPdfView, value: Double? ->
@@ -162,18 +165,47 @@ private fun resolveLocalPath(uri: String): String? {
   }
 }
 
+// Extracts the optional headers map from a source record.
+private fun sourceHeaders(source: Map<String, Any?>): Map<String, String> {
+  val raw = source["headers"] as? Map<*, *> ?: return emptyMap()
+  return raw.entries.mapNotNull { entry ->
+    val name = entry.key as? String
+    val value = entry.value as? String
+    if (name != null && value != null) name to value else null
+  }.toMap()
+}
+
+// Maps bridge-level download failures to stable event codes. Core error
+// codes (DOCUL_FILE=2, DOCUL_FORMAT=3, DOCUL_PASSWORD=4, ...) pass through
+// unchanged; 200+ codes are reserved for the networking layer.
+private fun remoteErrorCode(error: DoculRemoteException): Int = when (error) {
+  is DoculRemoteException.Network -> 200
+  is DoculRemoteException.Cancelled -> 201
+  is DoculRemoteException.InvalidResponse -> 202
+  is DoculRemoteException.Cache -> 203
+}
+
 // Opens a document through the docul C ABI. Returns null for unsupported
-// sources, 0 for native failures (see DoculNative.lastError*).
+// sources, 0 for native failures (see DoculNative.lastError*), and throws
+// DoculRemoteException for download failures.
 private fun openDoculDocument(
   context: android.content.Context,
   engine: Long,
   uri: String?,
   password: String?,
   data: String?,
+  headers: Map<String, String>,
+  connectionRef: AtomicReference<HttpURLConnection?>,
+  isCancelled: () -> Boolean,
 ): Long? {
   return when {
     !data.isNullOrBlank() ->
       DoculNative.openMemory(engine, Base64.decode(data, Base64.DEFAULT), password)
+    uri != null && uri.startsWith("https://") -> {
+      val bytes = DoculRemoteCache.fetch(
+        context, uri, headers, connectionRef, isCancelled)
+      DoculNative.openMemory(engine, bytes, password)
+    }
     uri != null && uri.startsWith("content://") -> {
       val bytes = readContentUri(context, uri) ?: return null
       DoculNative.openMemory(engine, bytes, password)
@@ -211,6 +243,8 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
   private val renderingPages = mutableSetOf<Int>()
   private var wantedPages = mutableSetOf<Int>()
   private var lastReportedPage = -1
+  private val activeConnection = AtomicReference<HttpURLConnection?>()
+  @Volatile private var downloadCancelled = false
 
   var maxZoom: Float = 5f
 
@@ -255,10 +289,20 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
     DoculEngine.acquireView()
   }
 
-  fun open(uri: String?, password: String?, data: String? = null) {
+  fun open(
+    uri: String?,
+    password: String?,
+    data: String? = null,
+    headers: Map<String, String> = emptyMap(),
+  ) {
     closeDocument()
+    downloadCancelled = false
     val ticket = generation.get()
-    statusLabel.text = "Loading PDF..."
+    statusLabel.text = if (uri?.startsWith("http") == true) {
+      "Downloading PDF..."
+    } else {
+      "Loading PDF..."
+    }
     statusLabel.visibility = View.VISIBLE
 
     if (uri.isNullOrBlank() && data.isNullOrBlank()) {
@@ -270,7 +314,7 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
     executor.execute {
       DoculEngine.acquireOperation()
       try {
-        openAndRender(ticket, uri, password, data)
+        openAndRender(ticket, uri, password, data, headers)
       } catch (t: Throwable) {
         if (ticket == generation.get()) {
           postError(ticket, 1, t.message ?: "unknown native error")
@@ -281,14 +325,28 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
     }
   }
 
-  private fun openAndRender(ticket: Long, uri: String?, password: String?, data: String?) {
+  private fun openAndRender(
+    ticket: Long,
+    uri: String?,
+    password: String?,
+    data: String?,
+    headers: Map<String, String>,
+  ) {
     val engine = DoculEngine.handle
     if (engine == 0L) {
       postError(ticket, 100, "docul engine is not initialized")
       return
     }
 
-    val doc = openDoculDocument(context, engine, uri, password, data)
+    val doc = try {
+      openDoculDocument(
+        context, engine, uri, password, data, headers,
+        activeConnection, { downloadCancelled },
+      )
+    } catch (e: DoculRemoteException) {
+      postError(ticket, remoteErrorCode(e), e.message ?: "download failed")
+      return
+    }
     if (doc == null) {
       postError(ticket, 2, "unsupported source: ${uri ?: "inline data"}")
       return
@@ -484,6 +542,8 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
 
   private fun closeDocument() {
     generation.incrementAndGet()
+    downloadCancelled = true
+    activeConnection.get()?.disconnect()
     if (document != 0L) {
       val oldDocument = document
       document = 0
@@ -672,6 +732,8 @@ class DoculThumbnailView(context: android.content.Context, appContext: expo.modu
 
   private var sourceMap: Map<String, Any?>? = null
   private var page: Int = 0
+  private val activeConnection = AtomicReference<HttpURLConnection?>()
+  @Volatile private var downloadCancelled = false
 
   init {
     DoculEngine.acquireView()
@@ -693,11 +755,13 @@ class DoculThumbnailView(context: android.content.Context, appContext: expo.modu
   private fun reload() {
     val source = sourceMap ?: return
     val ticket = generation.incrementAndGet()
+    downloadCancelled = false
     imageView.setImageBitmap(null)
 
     val uri = source["uri"] as? String
     val password = source["password"] as? String
     val data = source["data"] as? String
+    val headers = sourceHeaders(source)
     if (uri.isNullOrBlank() && data.isNullOrBlank()) {
       onError(mapOf("code" to 102, "message" to "source URI or data is invalid"))
       return
@@ -713,7 +777,15 @@ class DoculThumbnailView(context: android.content.Context, appContext: expo.modu
           postError(ticket, 100, "docul engine is not initialized")
           return
         }
-        val doc = openDoculDocument(context, engine, uri, password, data)
+        val doc = try {
+          openDoculDocument(
+            context, engine, uri, password, data, headers,
+            activeConnection, { downloadCancelled },
+          )
+        } catch (e: DoculRemoteException) {
+          postError(ticket, remoteErrorCode(e), e.message ?: "download failed")
+          return
+        }
         if (doc == null) {
           postError(ticket, 2, "unsupported source: ${uri ?: "inline data"}")
           return
@@ -773,6 +845,8 @@ class DoculThumbnailView(context: android.content.Context, appContext: expo.modu
 
   override fun onDetachedFromWindow() {
     generation.incrementAndGet()
+    downloadCancelled = true
+    activeConnection.get()?.disconnect()
     imageView.setImageBitmap(null)
     executor.shutdown()
     DoculEngine.releaseView()

@@ -13,6 +13,9 @@ export type PdfSource =
 
 export type PdfLoadEvent = { nativeEvent: { numberOfPages: number } };
 export type PdfPageChangeEvent = { nativeEvent: { page: number } };
+// Core error codes pass through unchanged (2 file, 3 format, 4 password,
+// 6 page, 104 page out of range, ...). Bridge-level codes: 200 network,
+// 201 cancelled, 202 invalid response, 203 cache.
 export type PdfErrorEvent = { nativeEvent: { code: number; message: string } };
 
 export type PdfViewProps = {
