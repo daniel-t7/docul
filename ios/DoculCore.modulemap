@@ -1,0 +1,4 @@
+module DoculCore {
+  header "../cpp/include/docul/docul.h"
+  export *
+}

@@ -1,3 +1,4 @@
+#define DOCUL_BUILDING_LIBRARY
 #include "docul/docul.h"
 
 #include <algorithm>
@@ -188,9 +189,11 @@ docul_result docul_bitmap_destroy(docul_bitmap* bitmap) {
   {
     std::lock_guard lock(registry_mutex);
     if (!bitmaps.contains(bitmap)) return invalid("bitmap handle is invalid");
+    if (bitmap->destroyed) return invalid("bitmap is destroyed");
+    bitmap->destroyed = true;
+    bitmaps.erase(bitmap);
   }
-  if (bitmap->destroyed) return invalid("bitmap is destroyed");
-  bitmap->destroyed = true; bitmap->value = RenderedBitmap{};
+  bitmap->value = RenderedBitmap{};
   return ok();
 }
 

@@ -484,10 +484,17 @@ CI (later phase, noted for completeness): GitHub Actions — host tests on macOS
       Status: 88/88 tests pass in debug, release, and debug-asan; public headers
       compile standalone as C11 and C++20.
 
-### Phase 5 (deferred, next plan) — platform integration
-JNI wrapper + Swift wrapper + Expo module + `<PdfView>` — separate plan per §Non-Goals.
+### Phase 5 — platform integration
+- [x] TypeScript package surface with typed `PdfView` props and native view events.
+- [x] Expo Modules API module/view definitions for iOS and Android.
+- [x] Swift UIKit zoomable PDF view wrapper and C ABI module map.
+- [x] Kotlin Expo view plus JNI engine lifecycle bridge and Android CMake target.
+- [x] Package, podspec, and platform registration metadata.
+      Status: native wrappers and public `<PdfView>` scaffold are present; device
+      rendering validation remains platform-CI work because this host has no
+      Xcode/Android SDK.
 
-### Phase 6 (deferred) — advanced core
+### Phase 6 — advanced core
 Progressive rendering (`fpdf_progressive.h`), linearized remote loading (`fpdf_dataavail.h`),
 text extraction/search (`fpdf_text.h`), links (`fpdf_doc.h`), cancellation.
 

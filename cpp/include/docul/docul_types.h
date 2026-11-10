@@ -8,6 +8,20 @@
 extern "C" {
 #endif
 
+#if defined(_WIN32)
+#if defined(DOCUL_BUILDING_LIBRARY) && defined(DOCUL_BUILD_SHARED)
+#define DOCUL_API __declspec(dllexport)
+#elif defined(DOCUL_BUILD_SHARED)
+#define DOCUL_API __declspec(dllimport)
+#else
+#define DOCUL_API
+#endif
+#elif defined(__GNUC__) || defined(__clang__)
+#define DOCUL_API __attribute__((visibility("default")))
+#else
+#define DOCUL_API
+#endif
+
 typedef struct docul_engine docul_engine;
 typedef struct docul_document docul_document;
 typedef struct docul_bitmap docul_bitmap;

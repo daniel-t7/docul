@@ -26,3 +26,6 @@ destroyed.
 The C ABI is synchronous. PDFium calls are serialized internally, while
 pixel views may be read without holding the PDFium lock. Configure the
 per-engine cache before opening documents with `docul_cache_configure()`.
+
+The exported C symbols are marked with `DOCUL_API` so the same header can be
+used by shared-library wrappers on Windows, macOS, Android, and iOS.
