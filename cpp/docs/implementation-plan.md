@@ -475,12 +475,14 @@ CI (later phase, noted for completeness): GitHub Actions — host tests on macOS
       host-side budget invariant.
 
 ### Phase 4 — C ABI & docs
-- [ ] `docul_types.h` + `docul.h` (§6), `c_abi.cpp` implementing it over the C++ core.
-- [ ] Handle-registry (detect double-free / use-after-close → `invalid_handle`).
-- [ ] C-ABI conformance tests (a small C test binary linking only `docul.h`).
-- [ ] `cpp/README.md` — how to build, how to fetch binaries, how to run tests, ABI rules.
-- [ ] Acceptance: C test binary passes under ASan; ABI header compiles standalone in C and C++ modes
+- [x] `docul_types.h` + `docul.h` (§6), `c_abi.cpp` implementing it over the C++ core.
+- [x] Handle-registry (detect double-free / use-after-close → `invalid_handle`).
+- [x] C-ABI conformance tests (a small C test binary linking only `docul.h`).
+- [x] `cpp/README.md` — how to build, how to fetch binaries, how to run tests, ABI rules.
+- [x] Acceptance: C test binary passes under ASan; ABI header compiles standalone in C and C++ modes
       (`-std=c11` + `-x c` compile check in CI) — proving no accidental C++-isms leak.
+      Status: 88/88 tests pass in debug, release, and debug-asan; public headers
+      compile standalone as C11 and C++20.
 
 ### Phase 5 (deferred, next plan) — platform integration
 JNI wrapper + Swift wrapper + Expo module + `<PdfView>` — separate plan per §Non-Goals.

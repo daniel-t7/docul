@@ -63,3 +63,14 @@ target_compile_definitions(docul_render_bench PRIVATE
   DOCUL_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
 )
 docul_apply_warnings(docul_render_bench)
+
+add_executable(docul_c_abi_test c_abi/c_abi_test.c)
+target_link_libraries(docul_c_abi_test PRIVATE docul::docul_core)
+target_include_directories(docul_c_abi_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+target_compile_definitions(docul_c_abi_test PRIVATE
+  DOCUL_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
+docul_apply_warnings(docul_c_abi_test)
+add_test(NAME c_abi_conformance COMMAND docul_c_abi_test)
