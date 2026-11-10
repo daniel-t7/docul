@@ -2,3 +2,7 @@
 # cpp/scripts/make-ios-xcframework.sh after cpp/scripts/fetch-pdfium.sh --platform ios
 ios/pdfium.xcframework/
 ios/pdfium/
+
+# Generated Android PDFium staging — regenerate with scripts/stage-android-pdfium.sh
+android/src/main/jniLibs/
+android/pdfium/

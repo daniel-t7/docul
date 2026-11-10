@@ -7,8 +7,22 @@
   "source": "src/index.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "jest"
+    "test": "jest",
+    "prepack": "bash scripts/prepare-package.sh"
   },
+  "files": [
+    "build",
+    "src",
+    "ios",
+    "android",
+    "cpp/src",
+    "cpp/include",
+    "docul.podspec",
+    "expo-module.config.json",
+    "LICENSE",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
   "peerDependencies": {
     "expo": "*",
     "expo-modules-core": "*",

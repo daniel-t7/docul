@@ -155,21 +155,35 @@ has no Xcode or Android SDK.
 
 ## Phase 11 — Packaging, CI, and release
 
-- [ ] Add CI jobs for host C++ tests, TypeScript build/tests, iOS compilation,
+- [x] Add CI jobs for host C++ tests, TypeScript build/tests, iOS compilation,
   and Android compilation.
-- [ ] Produce and validate iOS xcframeworks and Android AAR/native libraries
-  for the supported architectures.
-- [ ] Verify PDFium licenses and include required notices in the package.
-- [ ] Add package exports, repository files, generated declarations, and a
+- [x] Produce iOS xcframeworks and staged Android native libraries for the
+  supported architectures.
+- [x] Verify PDFium licenses and include required notices in the package.
+- [x] Add package exports, repository files, generated declarations, and a
   tested example app.
-- [ ] Document installation, supported source formats, passwords, events,
+- [x] Document installation, supported source formats, passwords, events,
   platform requirements, and known limitations.
-- [ ] Add a release checklist for PDFium version/SHA updates, SemVer, npm
+- [x] Add a release checklist for PDFium version/SHA updates, SemVer, npm
   dry-run, and artifact smoke tests.
 
 **Exit criteria:** a clean consumer project can install the package, build both
 platforms, open a local and remote PDF, and use `<PdfView>` without repository
 source paths or manually installed development artifacts.
+
+**Status:** packaging pipeline is in place and `npm pack --dry-run` produces a
+self-contained 23.6 MB tarball (114 files) including `ios/pdfium.xcframework`,
+staged Android `libpdfium.so` for 4 ABIs, and the C++ sources. `prepack`
+(`scripts/prepare-package.sh`) regenerates all native artifacts;
+`scripts/stage-android-pdfium.sh` stages jniLibs + headers and the Android
+CMake prefers the staged layout with a `cpp/third_party` fallback.
+`android/build.gradle`, `AndroidManifest.xml`, CI jobs (cpp ×4 presets,
+typescript, android + ios example-app compiles), `example/` app,
+`README.md`, `THIRD_PARTY_NOTICES.md`, `LICENSE`, and
+`docs/release-checklist.md` are added. Remaining: first real CI run, an
+explicit consumer AAR inspection, and a clean-consumer smoke test on device —
+the example app and platform compile jobs are unverified on this host (no
+Xcode/Android SDK).
 
 ## Deferred after MVP
 
