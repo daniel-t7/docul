@@ -60,4 +60,6 @@ Result<int> Page::rotation_degrees() const {
   return Result<int>::success(rotation * 90);
 }
 
+void* Page::native_handle() const { return impl_ ? impl_->pdfium_page : nullptr; }
+
 }  // namespace docul

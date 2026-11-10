@@ -112,26 +112,29 @@ cpp/
 │   ├── docul.h                    # PUBLIC C ABI — the only header platform code includes
 │   ├── docul_types.h              # opaque handles, enums, result struct
 │   ├── document.hpp               # C++ public API (internal consumers)
-│   ├── page.hpp
+│   ├── page.hpp                   # RAII page wrapper (borrowed from the page cache)
+│   ├── render.hpp                 # RenderRequest, PixelView, RenderedBitmap, Thumbnail
 │   ├── page_cache_fwd.hpp         # public PageCacheStats (Document exposes metrics)
-│   ├── rendered_bitmap.hpp
 │   └── error.hpp
 ├── src/
 │   ├── pdfium_global.cpp/.hpp     # init/destroy, global mutex, library config
 │   ├── document.cpp               # load/close, metadata
+│   ├── document_impl.hpp          # internal Document state (pimpl definition)
 │   ├── page.cpp                   # page RAII + size/bbox
-│   ├── renderer.cpp               # scale calc, bitmap create, fill, render, format conversion
+│   ├── renderer.cpp               # scale calc, bitmap create, fill, render, regions
 │   ├── thumbnail.cpp              # embedded thumb or scaled render
+│   ├── bitmap_payload.cpp/.hpp    # refcounted pixels + deferred dispose queue
 │   ├── page_cache.cpp             # LRU of FPDF_PAGE handles per document
-│   ├── bitmap_cache.cpp           # LRU of rendered bitmaps (byte-budget)
+│   ├── bitmap_cache.cpp           # LRU of rendered bitmaps (byte-budget, Phase 3)
 │   ├── c_abi.cpp                  # implements docul.h on top of the C++ classes
 │   └── error.cpp                  # FPDF_GetLastError → docul_error mapping
 ├── tests/
 │   ├── CMakeLists.txt
-│   ├── fixtures/                  # small PDFs: empty, 1-page, multipage, encrypted, corrupt, heavy-vector
-│   ├── unit/                      # GoogleTest suites (document, page, cache, error mapping)
-│   ├── golden/                    # render → PNG → perceptual/exact hash comparison
-│   └── bench/                     # render-time and memory benchmarks (optional target)
+│   ├── fixtures/                  # small PDFs: empty, 1-page, multipage, encrypted, corrupt, rotated, thumb
+│   ├── unit/                      # GoogleTest suites (document, page, cache, render, region, lifetime, golden)
+│   ├── support/                   # test-only helpers (SHA-256)
+│   ├── golden/                    # pixel SHA-256 goldens (`*.sha`), DOCUL_UPDATE_GOLDENS=1
+│   └── bench/                     # render-time benchmarks (optional target)
 ├── scripts/
 │   └── fetch-pdfium.sh            # downloads pinned release archives, verifies SHA-256
 └── third_party/
@@ -443,15 +446,19 @@ CI (later phase, noted for completeness): GitHub Actions — host tests on macOS
       loader now retains the library first and balances on the failure path.
 
 ### Phase 2 — Rendering
-- [ ] `Renderer`: `RenderRequest`, scale/target-size math, safety clamps, white fill, render, flags.
-- [ ] `RenderedBitmap` + `BitmapPayload` refcounted ownership (§4.7): shared_ptr payload,
+- [x] `Renderer`: `RenderRequest`, scale/target-size math, safety clamps, white fill, render, flags.
+- [x] `RenderedBitmap` + `BitmapPayload` refcounted ownership (§4.7): shared_ptr payload,
       custom deleter, dispose queue, per-bitmap view cap.
-- [ ] BGRA→RGBA conversion (outside the lock).
-- [ ] `Thumbnail` (embedded-first, render-fallback) with source tag.
-- [ ] `docul_render_page_region` (matrix+clip) — groundwork for zoom tiling.
-- [ ] Golden-image tests + first benchmark numbers.
-- [ ] Acceptance: golden hashes stable across runs; render a 595×842 pt page @2x under ~50 ms
+- [x] BGRA→RGBA conversion (outside the lock).
+- [x] `Thumbnail` (embedded-first, render-fallback) with source tag.
+- [x] `docul_render_page_region` (matrix+clip) — groundwork for zoom tiling.
+- [x] Golden-image tests + first benchmark numbers.
+- [x] Acceptance: golden hashes stable across runs; render a 595×842 pt page @2x under ~50 ms
       on an M-series host for a text page; thumbnails ≤15 ms embedded / one full render otherwise.
+      Status: 81/81 tests pass in debug, release, and debug-asan. Release benchmark on the
+      host reports `render_2x` median 0.219 ms / p95 0.264 ms and `thumbnail_256` median
+      0.009 ms / p95 0.009 ms; ASan benchmark reports 0.779 ms / 1.381 ms and
+      0.036 ms / 0.064 ms respectively.
 
 ### Phase 3 — Caches & memory hardening
 - [ ] `BitmapCache` (budget LRU, key incl. format/flags, scale bucketing, `no_cache` bypass)

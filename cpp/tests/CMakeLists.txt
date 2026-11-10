@@ -34,15 +34,31 @@ add_executable(docul_unit_tests
   unit/page_test.cpp
   unit/page_cache_test.cpp
   unit/corpus_test.cpp
+  unit/render_test.cpp
+  unit/region_test.cpp
+  unit/bitmap_lifetime_test.cpp
+  unit/thumbnail_test.cpp
+  unit/golden_test.cpp
 )
 target_link_libraries(docul_unit_tests PRIVATE docul::docul_core GTest::gtest_main)
 target_include_directories(docul_unit_tests PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/../src  # internal headers (pdfium_global_test)
+  ${CMAKE_CURRENT_SOURCE_DIR}/../src    # internal headers (pdfium_global_test)
+  ${CMAKE_CURRENT_SOURCE_DIR}/support   # sha256 for golden tests
 )
 target_compile_definitions(docul_unit_tests PRIVATE
   DOCUL_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+  DOCUL_TEST_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
 )
 docul_apply_warnings(docul_unit_tests)
 
 include(GoogleTest)
 gtest_discover_tests(docul_unit_tests)
+
+# ---------------------------------------------------------------------------
+# Phase 2: rendering benchmark (not registered with CTest; run manually).
+add_executable(docul_render_bench bench/render_bench.cpp)
+target_link_libraries(docul_render_bench PRIVATE docul::docul_core)
+target_compile_definitions(docul_render_bench PRIVATE
+  DOCUL_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
+docul_apply_warnings(docul_render_bench)

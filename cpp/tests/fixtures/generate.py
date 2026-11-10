@@ -6,6 +6,8 @@ Writes (into this script's directory):
   multipage.pdf   — 10 numbered pages                   (expect: 10 pages)
   encrypted.pdf   — 1 page, RC4 40-bit standard security handler
                      user password: docul-user, owner password: docul-owner
+  landscape-rotated.pdf — 1 page with /Rotate 90       (displayed 842x595)
+  thumbnail.pdf   — 1 page with an embedded /Thumb image (16x16 RGB)
   corrupt.pdf     — deterministic garbage bytes        (expect: rejected)
   empty.pdf       — zero bytes                          (expect: rejected)
 
@@ -23,9 +25,48 @@ import struct
 HERE = pathlib.Path(__file__).resolve().parent
 
 
-def make_pdf(page_texts, w=595, h=842):
-    """Build a minimal, spec-correct single-font PDF containing page_texts."""
-    n = len(page_texts)
+def _build_pdf(objects, root_num=1):
+    """Assemble numbered object bodies into a spec-correct PDF with xref."""
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = {}
+    for num in sorted(objects):
+        offsets[num] = len(out)
+        out += f"{num} 0 obj\n".encode() + objects[num] + b"\nendobj\n"
+
+    xref_pos = len(out)
+    count = max(objects) + 1
+    out += f"xref\n0 {count}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for num in range(1, count):
+        out += f"{offsets[num]:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {count} /Root {root_num} 0 R >>\n"
+        f"startxref\n{xref_pos}\n%%EOF\n"
+    ).encode()
+    return bytes(out)
+
+
+def _thumbnail_image(size=16):
+    """A tiny uncompressed DeviceRGB image, used as a page /Thumb."""
+    rows = []
+    for y in range(size):
+        row = bytearray()
+        for x in range(size):
+            row += bytes(((x * 255) // (size - 1),
+                          (y * 255) // (size - 1),
+                          128))
+        rows.append(bytes(row))
+    pixels = b"".join(rows)
+    return (
+        f"<< /Type /XObject /Subtype /Image /Width {size} /Height {size} "
+        f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length {len(pixels)} >>\n"
+        f"stream\n"
+    ).encode() + pixels + b"\nendstream"
+
+
+def make_document(pages, w=595, h=842):
+    """Build a PDF from page specs: {text, y?, rotate?, thumb?}."""
+    n = len(pages)
     font_num = 3 + n
     objs = {}
 
@@ -33,40 +74,40 @@ def make_pdf(page_texts, w=595, h=842):
     kids = " ".join(f"{3 + i} 0 R" for i in range(n))
     objs[2] = f"<< /Type /Pages /Kids [{kids}] /Count {n} >>".encode()
 
-    streams = []
-    for i, text in enumerate(page_texts):
+    next_num = font_num + 1
+    for i, spec in enumerate(pages):
         page_num = 3 + i
-        content_num = font_num + 1 + i
-        objs[page_num] = (
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] "
-            f"/Resources << /Font << /F1 {font_num} 0 R >> >> "
-            f"/Contents {content_num} 0 R >>"
-        ).encode()
-        stream = f"BT /F1 24 Tf 72 {h - 72} Td ({text}) Tj ET".encode()
-        streams.append((content_num, stream))
+        content_num = next_num
+        next_num += 1
+        entries = [
+            "/Type /Page",
+            "/Parent 2 0 R",
+            f"/MediaBox [0 0 {w} {h}]",
+            f"/Resources << /Font << /F1 {font_num} 0 R >> >>",
+            f"/Contents {content_num} 0 R",
+        ]
+        if spec.get("rotate"):
+            entries.append(f"/Rotate {spec['rotate']}")
+        if spec.get("thumb"):
+            thumb_num = next_num
+            next_num += 1
+            objs[thumb_num] = _thumbnail_image()
+            entries.append(f"/Thumb {thumb_num} 0 R")
+        objs[page_num] = ("<< " + " ".join(entries) + " >>").encode()
 
-    objs[font_num] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
-    for content_num, stream in streams:
+        y = spec.get("y", h - 72)
+        stream = f"BT /F1 24 Tf 72 {y} Td ({spec['text']}) Tj ET".encode()
         objs[content_num] = (
             b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream"
         )
 
-    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
-    offsets = {}
-    for num in sorted(objs):
-        offsets[num] = len(out)
-        out += f"{num} 0 obj\n".encode() + objs[num] + b"\nendobj\n"
+    objs[font_num] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    return _build_pdf(objs)
 
-    xref_pos = len(out)
-    count = max(objs) + 1
-    out += f"xref\n0 {count}\n".encode()
-    out += b"0000000000 65535 f \n"
-    for num in range(1, count):
-        out += f"{offsets[num]:010d} 00000 n \n".encode()
-    out += (
-        f"trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n"
-    ).encode()
-    return bytes(out)
+
+def make_pdf(page_texts, w=595, h=842):
+    """Build a minimal, spec-correct single-font PDF containing page_texts."""
+    return make_document([{"text": text} for text in page_texts], w, h)
 
 
 def main():
@@ -77,6 +118,12 @@ def main():
     (HERE / "encrypted.pdf").write_bytes(
         make_encrypted_pdf("docul-user", "docul-owner")
     )
+    (HERE / "landscape-rotated.pdf").write_bytes(
+        make_document([{"text": "Rotated docul", "rotate": 90}])
+    )
+    (HERE / "thumbnail.pdf").write_bytes(
+        make_document([{"text": "Embedded thumbnail", "thumb": True}])
+    )
 
     rng = random.Random(0xD0C1)  # deterministic garbage
     (HERE / "corrupt.pdf").write_bytes(
@@ -84,7 +131,16 @@ def main():
     )
     (HERE / "empty.pdf").write_bytes(b"")
 
-    for name in ("hello.pdf", "multipage.pdf", "encrypted.pdf", "corrupt.pdf", "empty.pdf"):
+    names = (
+        "hello.pdf",
+        "multipage.pdf",
+        "encrypted.pdf",
+        "landscape-rotated.pdf",
+        "thumbnail.pdf",
+        "corrupt.pdf",
+        "empty.pdf",
+    )
+    for name in names:
         size = (HERE / name).stat().st_size
         print(f"generated {name} ({size} bytes)")
 

@@ -44,6 +44,9 @@ add_library(docul_core STATIC
   src/document.cpp
   src/page.cpp
   src/page_cache.cpp
+  src/bitmap_payload.cpp
+  src/renderer.cpp
+  src/thumbnail.cpp
 )
 add_library(docul::docul_core ALIAS docul_core)
 target_include_directories(docul_core

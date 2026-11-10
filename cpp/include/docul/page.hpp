@@ -51,6 +51,10 @@ class Page {
   // Intrinsic rotation: 0 / 90 / 180 / 270 (degrees clockwise).
   Result<int> rotation_degrees() const;
 
+  // Raw FPDF_PAGE handle. Internal: used by the renderer/thumbnail code and
+  // valid only while the page is alive and the PDFium lock is held.
+  void* native_handle() const;
+
  private:
   // Internal: only Document's page loader constructs pages. Public because
   // the loader is a lambda (cannot be listed as a friend) — the constructor

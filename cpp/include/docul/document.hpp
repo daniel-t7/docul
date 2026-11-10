@@ -21,9 +21,12 @@
 
 #include "docul/error.hpp"
 #include "docul/page.hpp"
+#include "docul/render.hpp"
 #include "page_cache_fwd.hpp"
 
 namespace docul {
+
+struct DocumentImpl;  // internal, defined in src/document_impl.hpp
 
 class Document {
  public:
@@ -53,6 +56,18 @@ class Document {
   // Valid under the PDFium lock discipline — see page.hpp.
   Result<Page*> page(int index);
 
+  // Renders a page (or a display-space region) into a refcounted bitmap.
+  // Geometry is clamped to a safety maximum (8192 px/side, 16 Mpx total) to
+  // avoid OOM on absurd zoom levels; the returned bitmap reports the actual
+  // size. Format conversion (BGRA -> RGBA) runs outside the PDFium lock.
+  Result<RenderedBitmap> render(const RenderRequest& request);
+  Result<RenderedBitmap> render_region(const RegionRequest& request);
+
+  // Embedded /Thumb if available, otherwise a rendered fallback whose longest
+  // side is `max_edge_px`. `source` distinguishes the two (may be stale).
+  Result<Thumbnail> render_thumbnail(int page_index, uint32_t max_edge_px = 256,
+                                     PixelFormat format = PixelFormat::bgra);
+
   // Page-cache tuning / metrics (implementation-plan §4.6).
   void set_page_cache_capacity(size_t capacity);
   size_t cached_page_count() const;
@@ -61,8 +76,7 @@ class Document {
  private:
   Document() = default;
 
-  struct Impl;
-  std::unique_ptr<Impl> impl_;
+  std::unique_ptr<DocumentImpl> impl_;
 };
 
 }  // namespace docul

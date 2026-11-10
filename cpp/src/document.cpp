@@ -4,22 +4,13 @@
 
 #include <fpdfview.h>
 
+#include "document_impl.hpp"
 #include "page_cache.hpp"
 #include "pdfium_global.hpp"
 
 namespace docul {
 
-struct Document::Impl {
-  Impl(PdfiumGlobal& g) : global(g) {}
-  ~Impl();
-
-  PdfiumGlobal& global;
-  std::vector<uint8_t> memory_buffer;  // alive while the FPDF_DOCUMENT is
-  void* doc = nullptr;                 // FPDF_DOCUMENT handle
-  std::unique_ptr<PageCache> pages;   // declared last → destroyed first
-};
-
-Document::Impl::~Impl() {
+DocumentImpl::~DocumentImpl() {
   // Order (implementation-plan §4.2): close cached pages, close the
   // document, then drop the library reference. All under the PDFium lock —
   // the recursive mutex makes these nested acquisitions safe.
@@ -35,11 +26,22 @@ Document::Impl::~Impl() {
   }
 }
 
+Result<Page*> DocumentImpl::get_page_locked(int index) {
+  const int count = FPDF_GetPageCount(reinterpret_cast<FPDF_DOCUMENT>(doc));
+  if (index < 0 || index >= count) {
+    return Result<Page*>::failure(
+        docul_error::page_out_of_range,
+        "page index " + std::to_string(index) + " out of range [0, " +
+            std::to_string(count) + ")");
+  }
+  return pages->get(index);
+}
+
 namespace {
 
 // Loads the PDFium document. MUST be called with the global PDFium lock
 // held. The library is initialized *before* any PDFium call (plan §4.1);
-// the reference is balanced either here (on failure) or by ~Document::Impl
+// the reference is balanced either here (on failure) or by ~DocumentImpl
 // (on success). On failure the error is read immediately in the same
 // critical section (FPDF_GetLastError is process-global — §4.2).
 Result<void*> load_pdfium_document(PdfiumGlobal& global, const char* path,
@@ -85,7 +87,7 @@ Result<Document> Document::open_file(std::string_view path_utf8,
   }
 
   Document document;
-  document.impl_ = std::make_unique<Impl>(global);
+  document.impl_ = std::make_unique<DocumentImpl>(global);
   document.impl_->doc = loaded.take();
   document.impl_->pages = std::make_unique<PageCache>(
       [impl = document.impl_.get()](int index) -> Result<Page> {
@@ -114,7 +116,7 @@ Result<Document> Document::open_memory(std::vector<uint8_t> bytes,
   // The buffer must outlive the FPDF_DOCUMENT (FPDF_LoadMemDocument64
   // requirement). Take ownership *before* PDFium can reference it, and keep
   // it alive via the Impl — even on the early-error path below.
-  auto impl = std::make_unique<Impl>(global);
+  auto impl = std::make_unique<DocumentImpl>(global);
   impl->memory_buffer = std::move(bytes);
 
   PdfiumLock lock(global.mutex());
@@ -144,7 +146,7 @@ Result<Document> Document::open_memory(std::vector<uint8_t> bytes,
 
 Document::Document(Document&&) noexcept = default;
 
-Document::~Document() = default;  // ~Impl does the ordered teardown
+Document::~Document() = default;  // ~DocumentImpl does the ordered teardown
 
 int Document::page_count() const {
   if (!impl_) {
