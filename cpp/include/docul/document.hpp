@@ -1,0 +1,70 @@
+// document.hpp — one loaded PDF document (path- or memory-backed).
+//
+// `Document` is move-only. It owns:
+//   * the FPDF_DOCUMENT handle (released in the destructor),
+//   * the backing memory buffer when opened from memory — PDFium requires
+//     the buffer to stay valid for the lifetime of the document (§4.2),
+//   * the per-document PageCache.
+//
+// All methods are thread-safe: they serialize through the global PDFium
+// lock (implementation-plan §5). Errors come back as Result<T> — load
+// failures map FPDF_GetLastError() to stable docul_error codes, read
+// immediately under the same lock hold that saw the failure.
+#ifndef DOCUL_DOCUMENT_HPP_
+#define DOCUL_DOCUMENT_HPP_
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+#include "docul/error.hpp"
+#include "docul/page.hpp"
+#include "page_cache_fwd.hpp"
+
+namespace docul {
+
+class Document {
+ public:
+  Document(Document&&) noexcept;
+  Document(const Document&) = delete;
+  Document& operator=(const Document&) = delete;
+  Document& operator=(Document&&) = delete;
+  ~Document();
+
+  // Opens a PDF from a filesystem path (UTF-8). `password` is used when the
+  // document is encrypted (PDFium auto-converts UTF-8/Latin-1 encodings).
+  static Result<Document> open_file(std::string_view path_utf8,
+                                     std::optional<std::string_view> password = {});
+
+  // Opens a PDF from an in-memory buffer. The buffer is copied into the
+  // document and kept alive until it is closed.
+  static Result<Document> open_memory(std::vector<uint8_t> bytes,
+                                      std::optional<std::string_view> password = {});
+
+  // Number of pages (0 for a valid empty document).
+  int page_count() const;
+
+  // Page size in PDF points by index, without loading the page.
+  Result<SizeF> page_size_points(int index) const;
+
+  // Borrowed page handle served from the LRU cache (loads on miss).
+  // Valid under the PDFium lock discipline — see page.hpp.
+  Result<Page*> page(int index);
+
+  // Page-cache tuning / metrics (implementation-plan §4.6).
+  void set_page_cache_capacity(size_t capacity);
+  size_t cached_page_count() const;
+  const PageCacheStats& page_cache_stats() const;
+
+ private:
+  Document() = default;
+
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace docul
+
+#endif  // DOCUL_DOCUMENT_HPP_
