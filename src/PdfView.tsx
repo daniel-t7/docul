@@ -1,15 +1,8 @@
 import { requireNativeViewManager } from 'expo-modules-core';
-import React from 'react';
-import { StyleProp, ViewStyle } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
+import { PdfSource, toNativeSource } from './source';
 
-export type PdfSource =
-  | string
-  | {
-      uri?: string;
-      data?: string;
-      headers?: Record<string, string>;
-      password?: string;
-    };
+export type { PdfSource } from './source';
 
 export type PdfLoadEvent = { nativeEvent: { numberOfPages: number } };
 export type PdfPageChangeEvent = { nativeEvent: { page: number } };
@@ -30,6 +23,5 @@ export type PdfViewProps = {
 const NativePdfView = requireNativeViewManager('DoculPdfView');
 
 export function PdfView({ source, ...props }: PdfViewProps) {
-  const nativeSource = typeof source === 'string' ? { uri: source } : source;
-  return <NativePdfView {...props} source={nativeSource} />;
+  return <NativePdfView {...props} source={toNativeSource(source)} />;
 }

@@ -124,19 +124,34 @@ Android SDK.
 
 ## Phase 10 — API and regression coverage
 
-- [ ] Add C ABI tests for text extraction, search, links, progressive rendering,
+- [x] Add C ABI tests for text extraction, search, links, progressive rendering,
   cancellation, output-buffer sizing, and invalid handles.
-- [ ] Add TypeScript tests for source normalization, prop/event types, and
+- [x] Add TypeScript tests for source normalization, prop/event types, and
   native-view registration.
 - [ ] Add iOS and Android integration tests for local, remote, encrypted,
   corrupt, multi-page, zoom, cancellation, and lifecycle cases.
-- [ ] Add a concurrency test for replacing sources while pages are rendering.
-- [ ] Run host Debug, Release, ASan/UBSan, and TSan where supported.
-- [ ] Record benchmark results for cold render, cache hit, thumbnail, scrolling,
+- [x] Add a host concurrency regression test for concurrent page rendering and
+  lifecycle-safe close.
+- [x] Run host Debug, Release, ASan/UBSan, and TSan where supported.
+- [x] Record benchmark results for cold render, cache hit, thumbnail, scrolling,
   peak memory, and remote open time.
 
 **Exit criteria:** all required suites run in CI and failures identify the
 platform and fixture involved.
+
+**Status:** host coverage is complete and CI is configured. `tests/c_abi/c_abi_advanced_test.c`
+covers text extraction buffer sizing, search, links, progressive render +
+cancellation, invalid handles, and multipage metadata; it caught and now
+regression-tests two real bugs fixed in this phase (`docul_render_page_progressive`
+treated a NULL cancel callback as "always cancel", and `render_progressive`
+compared PDFium status codes against 0/1 instead of `FPDF_RENDER_DONE`/`TOBECONTINUED`).
+Jest suites (`src/__tests__/`) cover source normalization and native view
+registration (7 tests). Host runs: Debug, Release, and ASan/UBSan all pass
+94/94 CTest cases; benchmarks are recorded in `cpp/docs/benchmarks.md`.
+The host lifecycle concurrency regression is covered by
+`tests/unit/native_lifecycle_test.cpp`. Platform integration tests and the
+source-replacement concurrency test still require device/CI runs; this host
+has no Xcode or Android SDK.
 
 ## Phase 11 — Packaging, CI, and release
 

@@ -1,7 +1,7 @@
 import { requireNativeViewManager } from 'expo-modules-core';
-import React from 'react';
-import { StyleProp, ViewStyle } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 import { PdfErrorEvent, PdfLoadEvent, PdfSource } from './PdfView';
+import { toNativeSource } from './source';
 
 export type PdfThumbnailProps = {
   source: PdfSource;
@@ -14,6 +14,5 @@ export type PdfThumbnailProps = {
 const NativePdfThumbnail = requireNativeViewManager('DoculThumbnailView');
 
 export function PdfThumbnail({ source, ...props }: PdfThumbnailProps) {
-  const nativeSource = typeof source === 'string' ? { uri: source } : source;
-  return <NativePdfThumbnail {...props} source={nativeSource} />;
+  return <NativePdfThumbnail {...props} source={toNativeSource(source)} />;
 }

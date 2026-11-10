@@ -188,7 +188,7 @@ Result<RenderedBitmap> render_progressive(
   int status = FPDF_RenderPageBitmap_Start(bitmap, native_page, 0, 0, width, height,
                                            ((request.rotation % 4) + 4) % 4,
                                            static_cast<int>(request.flags), &pause);
-  while (status == 1) {
+  while (status == FPDF_RENDER_TOBECONTINUED) {
     if (should_cancel && should_cancel()) {
       FPDF_RenderPage_Close(native_page);
       FPDFBitmap_Destroy(bitmap);
@@ -198,7 +198,7 @@ Result<RenderedBitmap> render_progressive(
     status = FPDF_RenderPage_Continue(native_page, &pause);
   }
   FPDF_RenderPage_Close(native_page);
-  if (status != 0) {
+  if (status != FPDF_RENDER_DONE) {
     FPDFBitmap_Destroy(bitmap);
     return Result<RenderedBitmap>::failure(docul_error::render_aborted,
                                            "progressive render failed");

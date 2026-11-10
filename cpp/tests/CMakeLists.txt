@@ -40,6 +40,7 @@ add_executable(docul_unit_tests
   unit/bitmap_cache_test.cpp
   unit/thumbnail_test.cpp
   unit/advanced_test.cpp
+  unit/native_lifecycle_test.cpp
   unit/golden_test.cpp
 )
 target_link_libraries(docul_unit_tests PRIVATE docul::docul_core GTest::gtest_main)
@@ -75,3 +76,14 @@ target_compile_definitions(docul_c_abi_test PRIVATE
 )
 docul_apply_warnings(docul_c_abi_test)
 add_test(NAME c_abi_conformance COMMAND docul_c_abi_test)
+
+add_executable(docul_c_abi_advanced_test c_abi/c_abi_advanced_test.c)
+target_link_libraries(docul_c_abi_advanced_test PRIVATE docul::docul_core)
+target_include_directories(docul_c_abi_advanced_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/../include
+)
+target_compile_definitions(docul_c_abi_advanced_test PRIVATE
+  DOCUL_TEST_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+)
+docul_apply_warnings(docul_c_abi_advanced_test)
+add_test(NAME c_abi_advanced COMMAND docul_c_abi_advanced_test)

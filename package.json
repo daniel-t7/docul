@@ -16,7 +16,10 @@
     "react-native": "*"
   },
   "devDependencies": {
+    "@types/jest": "*",
     "@types/react": "*",
+    "jest": "*",
+    "ts-jest": "*",
     "typescript": "*"
   }
 }

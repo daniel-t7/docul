@@ -7,7 +7,12 @@
     "strict": true,
     "declaration": true,
     "outDir": "build",
-    "skipLibCheck": true
+    "rootDir": "src",
+    "skipLibCheck": true,
+    "paths": {
+      "react-native": ["./node_modules/react-native/types_generated/index.d.ts"]
+    }
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/__tests__"]
 }

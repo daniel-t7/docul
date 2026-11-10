@@ -198,7 +198,7 @@ docul_bitmap* docul_render_page_progressive(docul_document* document,
   request.rotation = params->rotation; request.flags = params->flags;
   request.format = format(params->format);
   auto rendered = render_progressive(*document->value, request, [callback, user] {
-    return !callback || callback(user) != 0;
+    return callback && callback(user) != 0;
   });
   if (!rendered) { result(rendered.error()); return nullptr; }
   auto* bitmap = new (std::nothrow) docul_bitmap{rendered.take(), false};
