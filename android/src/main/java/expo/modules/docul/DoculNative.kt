@@ -27,6 +27,14 @@ internal object DoculNative {
     format: Int,
   ): Long
 
+  external fun renderPageProgressive(
+    document: Long,
+    pageIndex: Int,
+    widthPx: Int,
+    heightPx: Int,
+    format: Int,
+  ): Long
+
   external fun renderThumbnail(
     document: Long,
     pageIndex: Int,

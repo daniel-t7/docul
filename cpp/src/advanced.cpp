@@ -148,13 +148,31 @@ Result<RenderedBitmap> render_progressive(
   }
   auto size = document.page_size_points(request.page_index);
   if (!size) return Result<RenderedBitmap>::failure(size.error());
-  const float scale = request.scale;
+  float scale = request.scale;
+  if (request.use_target_size) {
+    if (request.width_px <= 0 || request.height_px <= 0) {
+      return Result<RenderedBitmap>::failure(docul_error::invalid_argument,
+                                             "progressive render: invalid target size");
+    }
+    const float page_width = size.value().width;
+    const float page_height = size.value().height;
+    const bool quarter_turn = (request.rotation % 2) != 0;
+    const float rotated_width = quarter_turn ? page_height : page_width;
+    const float rotated_height = quarter_turn ? page_width : page_height;
+    scale = std::min(request.width_px / rotated_width,
+                     request.height_px / rotated_height);
+  }
   if (!(scale > 0) || !std::isfinite(scale)) {
     return Result<RenderedBitmap>::failure(docul_error::invalid_argument,
                                            "progressive render: invalid scale");
   }
-  const int width = std::max(1, static_cast<int>(std::lround(size.value().width * scale)));
-  const int height = std::max(1, static_cast<int>(std::lround(size.value().height * scale)));
+  const bool quarter_turn = (request.rotation % 2) != 0;
+  const float output_width = quarter_turn ? size.value().height : size.value().width;
+  const float output_height = quarter_turn ? size.value().width : size.value().height;
+  const int width = std::clamp(
+      static_cast<int>(std::lround(output_width * scale)), 1, 8192);
+  const int height = std::clamp(
+      static_cast<int>(std::lround(output_height * scale)), 1, 8192);
   PdfiumLock lock(document.impl_->global.mutex());
   auto page = document.impl_->get_page_locked(request.page_index);
   if (!page) return Result<RenderedBitmap>::failure(page.error());
@@ -168,7 +186,8 @@ Result<RenderedBitmap> render_progressive(
                     const_cast<std::function<bool()>*>(&should_cancel)};
   FPDF_PAGE native_page = reinterpret_cast<FPDF_PAGE>(page.value()->native_handle());
   int status = FPDF_RenderPageBitmap_Start(bitmap, native_page, 0, 0, width, height,
-                                           0, static_cast<int>(request.flags), &pause);
+                                           ((request.rotation % 4) + 4) % 4,
+                                           static_cast<int>(request.flags), &pause);
   while (status == 1) {
     if (should_cancel && should_cancel()) {
       FPDF_RenderPage_Close(native_page);

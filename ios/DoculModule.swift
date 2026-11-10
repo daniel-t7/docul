@@ -24,6 +24,17 @@ public final class DoculModule: Module {
       }
       Events("onLoadComplete", "onPageChange", "onError")
     }
+    View(DoculThumbnailView.self) {
+      Prop("source") { (view: DoculThumbnailView, source: DoculSource) in
+        view.source = source
+        view.reload()
+      }
+      Prop("page") { (view: DoculThumbnailView, page: Int) in
+        view.page = page
+        view.reload()
+      }
+      Events("onLoadComplete", "onError")
+    }
   }
 }
 
@@ -100,16 +111,79 @@ private func doculError() -> (code: Int32, message: String) {
   return (result.code, message)
 }
 
-public final class DoculPdfView: ExpoView {
+// Opens a document from a DoculSource record. Returns nil on failure; the
+// caller reads docul_last_error for details.
+private func doculOpen(engine: OpaquePointer, source: DoculSource) -> OpaquePointer? {
+  if let data = source.data, let bytes = Data(base64Encoded: data) {
+    return bytes.withUnsafeBytes { raw in
+      docul_open_memory(engine, raw.baseAddress, raw.count, source.password)
+    }
+  }
+  if source.uri.hasPrefix("file://"), let path = URL(string: source.uri)?.path {
+    return docul_open_file(engine, path, source.password)
+  }
+  if source.uri.hasPrefix("/") {
+    return docul_open_file(engine, source.uri, source.password)
+  }
+  // Remote URLs are handled by the networking layer (Phase 9).
+  return nil
+}
+
+// Converts a docul bitmap into a UIImage. The bitmap handle is left alive;
+// the caller owns its destruction.
+private func doculBitmapToImage(_ bitmap: OpaquePointer) -> UIImage? {
+  var info = docul_bitmap_info()
+  guard docul_bitmap_get_info(bitmap, &info).code == DOCUL_OK else { return nil }
+
+  var view: UnsafePointer<docul_pixel_view>?
+  guard docul_bitmap_lock(bitmap, &view).code == DOCUL_OK, let view else { return nil }
+  defer { docul_view_release(view) }
+
+  let bytesPerRow = Int(view.pointee.stride)
+  let byteCount = bytesPerRow * Int(view.pointee.height)
+  let data = Data(bytes: view.pointee.data, count: byteCount)
+
+  guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+  let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue
+    | CGBitmapInfo.byteOrder32Big.rawValue)
+  guard let cgImage = CGImage(
+    width: Int(view.pointee.width),
+    height: Int(view.pointee.height),
+    bitsPerComponent: 8,
+    bitsPerPixel: 32,
+    bytesPerRow: bytesPerRow,
+    space: CGColorSpaceCreateDeviceRGB(),
+    bitmapInfo: bitmapInfo,
+    provider: provider,
+    decode: nil,
+    shouldInterpolate: true,
+    intent: .defaultIntent
+  ) else { return nil }
+  return UIImage(cgImage: cgImage)
+}
+
+public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
   private let scrollView = UIScrollView()
-  private let pagesStack = UIStackView()
+  private let contentView = UIView()
+  private let statusLabel = UILabel()
   private let queue = DispatchQueue(label: "docul.render", qos: .userInitiated)
   private var generation = 0
   private var document: OpaquePointer?
   private var pageCount = 0
   private var pageSizes: [CGSize] = []
+  private var pageFrames: [CGRect] = []
+  private var pageSlots: [UIView] = []
+  private var activeImageViews: [Int: UIImageView] = [:]
+  private var recycledImageViews: [UIImageView] = []
+  private var renderedPages = Set<Int>()
+  private var renderingPages = Set<Int>()
+  private var wantedPages = Set<Int>()
+  private var lastReportedPage = -1
+  private var lastLayoutWidth: CGFloat = 0
 
-  var maxZoom: CGFloat = 5
+  var maxZoom: CGFloat = 5 {
+    didSet { scrollView.maximumZoomScale = maxZoom }
+  }
   var onLoadComplete = EventDispatcher()
   var onPageChange = EventDispatcher()
   var onError = EventDispatcher()
@@ -117,27 +191,42 @@ public final class DoculPdfView: ExpoView {
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     DoculEngine.shared.acquireView()
-    pagesStack.axis = .vertical
-    pagesStack.alignment = .fill
-    pagesStack.spacing = 8
-    scrollView.addSubview(pagesStack)
+    scrollView.delegate = self
+    scrollView.minimumZoomScale = 1
+    scrollView.maximumZoomScale = maxZoom
+    scrollView.showsVerticalScrollIndicator = true
+    contentView.backgroundColor = .white
+    scrollView.addSubview(contentView)
     addSubview(scrollView)
+    statusLabel.textAlignment = .center
+    statusLabel.numberOfLines = 0
+    statusLabel.textColor = .secondaryLabel
+    addSubview(statusLabel)
+    isAccessibilityElement = false
+    accessibilityLabel = "PDF document"
   }
 
   override public func layoutSubviews() {
     super.layoutSubviews()
     scrollView.frame = bounds
+    statusLabel.frame = bounds.insetBy(dx: 20, dy: 20)
     let width = max(bounds.width, 1)
-    pagesStack.frame = CGRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
-    pagesStack.layoutIfNeeded()
-    scrollView.contentSize = CGSize(width: width, height: pagesStack.frame.height)
+    guard pageCount > 0 else { return }
+    if abs(width - lastLayoutWidth) > 0.5 {
+      lastLayoutWidth = width
+      relayoutPages()
+      invalidateRenderedPages()
+      scheduleVisibleRenders()
+    } else {
+      scrollView.contentSize = contentView.bounds.size
+    }
   }
 
   func open(source: DoculSource) {
     closeDocument()
+    statusLabel.text = "Loading PDF..."
     generation += 1
     let ticket = generation
-    pagesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
     guard let engine = DoculEngine.shared.handle else {
       onError(["code": 100, "message": "docul engine is not initialized"])
@@ -148,29 +237,16 @@ public final class DoculPdfView: ExpoView {
       guard let self else { return }
       DoculEngine.shared.acquireOperation()
       defer { DoculEngine.shared.releaseOperation() }
-      self.openAndRender(engine: engine, source: source, ticket: ticket)
+      self.openDocument(engine: engine, source: source, ticket: ticket)
     }
   }
 
-  private func openAndRender(engine: OpaquePointer, source: DoculSource, ticket: Int) {
-    var document: OpaquePointer?
-    if let data = source.data, let bytes = Data(base64Encoded: data) {
-      bytes.withUnsafeBytes { raw in
-        document = docul_open_memory(
-          engine,
-          raw.baseAddress,
-          raw.count,
-          source.password
-        )
-      }
-    } else if !source.uri.isEmpty {
-      document = openURI(source.uri, password: source.password, engine: engine)
-    }
-
-    guard let document else {
+  private func openDocument(engine: OpaquePointer, source: DoculSource, ticket: Int) {
+    guard let document = doculOpen(engine: engine, source: source) else {
       let error = doculError()
       DispatchQueue.main.async { [weak self] in
         guard let self, self.generation == ticket else { return }
+        self.statusLabel.text = "Unable to load PDF"
         self.onError(["code": error.code, "message": error.message])
       }
       return
@@ -182,6 +258,7 @@ public final class DoculPdfView: ExpoView {
       docul_document_close(document)
       DispatchQueue.main.async { [weak self] in
         guard let self, self.generation == ticket else { return }
+        self.statusLabel.text = "Unable to read PDF"
         self.onError(["code": error.code, "message": error.message])
       }
       return
@@ -196,52 +273,160 @@ public final class DoculPdfView: ExpoView {
       }
     }
 
-    // Render every page at the current view width (Phase 7 bridge validation;
-    // lazy/recycled rendering lands in Phase 8).
-    let targetWidth = max(bounds.width, 1)
-    var images: [UIImage?] = []
-    for index in 0..<Int(count) {
-      if self.generation != ticket { break }
-      let size = sizes[index]
-      guard size.width > 0, size.height > 0 else { continue }
-      let scale = targetWidth / size.width
-      let targetHeight = max(Int((size.height * scale).rounded()), 1)
-      if let image = renderPage(document: document, index: index,
-                                width: Int(targetWidth), height: targetHeight) {
-        images.append(image)
-      }
-    }
-
     DispatchQueue.main.async { [weak self] in
+      let cleanupQueue = self?.queue ?? DispatchQueue.global(qos: .utility)
       guard let self, self.generation == ticket else {
-        docul_document_close(document)
+        cleanupQueue.async {
+          DoculEngine.shared.acquireOperation()
+          defer { DoculEngine.shared.releaseOperation() }
+          docul_document_close(document)
+        }
         return
       }
       self.document = document
       self.pageCount = Int(count)
       self.pageSizes = sizes
-      for image in images {
-        guard let image else { continue }
-        let imageView = UIImageView(image: image)
-        imageView.contentMode = .scaleAspectFit
-        self.pagesStack.addArrangedSubview(imageView)
-      }
-      self.setNeedsLayout()
+      self.statusLabel.text = nil
+      self.lastReportedPage = -1
+      self.relayoutPages()
       self.onLoadComplete(["numberOfPages": Int(count)])
       self.onPageChange(["page": 0])
+      self.scheduleVisibleRenders()
     }
   }
 
-  private func openURI(_ uri: String, password: String?, engine: OpaquePointer) -> OpaquePointer? {
-    if uri.hasPrefix("file://"), let path = URL(string: uri)?.path {
-      return docul_open_file(engine, path, password)
+  // Lays out one UIImageView per page at the current unzoomed width. Images
+  // are filled in lazily by scheduleVisibleRenders().
+  private func relayoutPages() {
+    let width = max(bounds.width, 1)
+    var y: CGFloat = 0
+    pageFrames = pageSizes.map { size in
+      let height = size.width > 0 ? width * size.height / size.width : width * 1.414
+      let frame = CGRect(x: 0, y: y, width: width, height: height)
+      y += height + 8
+      return frame
     }
-    if uri.hasPrefix("/") {
-      return docul_open_file(engine, uri, password)
+    let totalHeight = y > 0 ? y - 8 : 0
+    contentView.frame = CGRect(x: 0, y: 0, width: width, height: totalHeight)
+    scrollView.contentSize = CGSize(width: width, height: totalHeight)
+
+    activeImageViews.values.forEach { $0.removeFromSuperview() }
+    recycledImageViews.append(contentsOf: activeImageViews.values)
+    activeImageViews.removeAll()
+    contentView.subviews.forEach { $0.removeFromSuperview() }
+    pageSlots = pageFrames.enumerated().map { index, frame in
+      let slot = UIView(frame: frame)
+      slot.backgroundColor = .white
+      slot.isAccessibilityElement = true
+      slot.accessibilityLabel = "PDF page \(index + 1)"
+      contentView.addSubview(slot)
+      return slot
     }
-    // Remote URLs are downloaded by the networking layer (Phase 9); for now
-    // report a stable file error instead of decoding the response as an image.
-    return nil
+  }
+
+  private func invalidateRenderedPages() {
+    renderedPages.removeAll()
+    renderingPages.removeAll()
+    wantedPages.removeAll()
+    activeImageViews.values.forEach {
+      $0.image = nil
+      $0.removeFromSuperview()
+      recycledImageViews.append($0)
+    }
+    activeImageViews.removeAll()
+    recycledImageViews.append(contentsOf: activeImageViews.values)
+    activeImageViews.removeAll()
+  }
+
+  // Renders pages intersecting the visible rect plus a one-viewport prefetch
+  // margin, and evicts images that scrolled far out of range.
+  private func scheduleVisibleRenders() {
+    guard pageCount > 0, let document else { return }
+    let zoom = max(scrollView.zoomScale, 0.01)
+    let visible = CGRect(
+      x: scrollView.contentOffset.x / zoom,
+      y: scrollView.contentOffset.y / zoom,
+      width: scrollView.bounds.width / zoom,
+      height: scrollView.bounds.height / zoom
+    )
+    let margin = scrollView.bounds.height / zoom
+    let expanded = visible.insetBy(dx: 0, dy: -margin)
+
+    var needed = Set<Int>()
+    for (index, frame) in pageFrames.enumerated() where frame.intersects(expanded) {
+      needed.insert(index)
+    }
+    wantedPages = needed
+
+    for index in renderedPages.subtracting(needed) {
+      if let imageView = activeImageViews.removeValue(forKey: index) {
+        imageView.image = nil
+        imageView.removeFromSuperview()
+        recycledImageViews.append(imageView)
+      }
+      renderedPages.remove(index)
+    }
+
+    let targetWidth = max(Int((max(bounds.width, 1) * zoom).rounded()), 1)
+    for index in needed where !renderedPages.contains(index) && !renderingPages.contains(index) {
+      renderingPages.insert(index)
+      let frame = pageFrames[index]
+      let targetHeight = max(Int((frame.height * CGFloat(targetWidth) / max(frame.width, 1)).rounded()), 1)
+      let ticket = generation
+      queue.async {
+        guard self.generation == ticket else { return }
+        DoculEngine.shared.acquireOperation()
+        defer { DoculEngine.shared.releaseOperation() }
+        let image = self.renderPage(document: document, index: index,
+                                    width: targetWidth, height: targetHeight)
+        DispatchQueue.main.async {
+          self.renderingPages.remove(index)
+          guard self.generation == ticket, self.wantedPages.contains(index),
+                let image else { return }
+          let imageView = self.recycledImageViews.popLast() ?? UIImageView()
+          imageView.contentMode = .scaleToFill
+          imageView.backgroundColor = .white
+          imageView.frame = self.pageSlots[index].bounds
+          imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+          imageView.image = image
+          self.pageSlots[index].addSubview(imageView)
+          self.activeImageViews[index] = imageView
+          self.renderedPages.insert(index)
+        }
+      }
+    }
+  }
+
+  private func updateVisiblePage() {
+    guard pageCount > 0 else { return }
+    let zoom = max(scrollView.zoomScale, 0.01)
+    let visibleTop = scrollView.contentOffset.y / zoom + 1
+    var page = 0
+    for (index, frame) in pageFrames.enumerated() {
+      if frame.maxY > visibleTop { page = index; break }
+      page = index
+    }
+    if page != lastReportedPage {
+      lastReportedPage = page
+      onPageChange(["page": page])
+    }
+  }
+
+  // MARK: - UIScrollViewDelegate
+
+  public func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+    contentView
+  }
+
+  public func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    updateVisiblePage()
+    scheduleVisibleRenders()
+  }
+
+  public func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+    // Re-render visible pages at the new resolution so zoomed pages stay sharp.
+    invalidateRenderedPages()
+    scheduleVisibleRenders()
   }
 
   private func renderPage(document: OpaquePointer, index: Int,
@@ -257,53 +442,145 @@ public final class DoculPdfView: ExpoView {
     params.format = DOCUL_FMT_RGBA
     params.no_cache = 0
 
-    guard let bitmap = docul_render_page(document, &params) else { return nil }
+    guard let bitmap = docul_render_page_progressive(document, &params, nil, nil) else {
+      return nil
+    }
     defer { docul_bitmap_destroy(bitmap) }
-
-    var info = docul_bitmap_info()
-    guard docul_bitmap_get_info(bitmap, &info).code == DOCUL_OK else { return nil }
-
-    var view: UnsafePointer<docul_pixel_view>?
-    guard docul_bitmap_lock(bitmap, &view).code == DOCUL_OK, let view else { return nil }
-    defer { docul_view_release(view) }
-
-    let bytesPerRow = Int(view.pointee.stride)
-    let byteCount = bytesPerRow * Int(view.pointee.height)
-    let data = Data(bytes: view.pointee.data, count: byteCount)
-
-    guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-    let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue
-      | CGBitmapInfo.byteOrder32Big.rawValue)
-    guard let cgImage = CGImage(
-      width: Int(view.pointee.width),
-      height: Int(view.pointee.height),
-      bitsPerComponent: 8,
-      bitsPerPixel: 32,
-      bytesPerRow: bytesPerRow,
-      space: CGColorSpaceCreateDeviceRGB(),
-      bitmapInfo: bitmapInfo,
-      provider: provider,
-      decode: nil,
-      shouldInterpolate: true,
-      intent: .defaultIntent
-    ) else { return nil }
-    return UIImage(cgImage: cgImage)
+    return doculBitmapToImage(bitmap)
   }
 
   private func closeDocument() {
     generation += 1
     if let document {
-      docul_document_close(document)
       self.document = nil
+      queue.async {
+        DoculEngine.shared.acquireOperation()
+        defer { DoculEngine.shared.releaseOperation() }
+        docul_document_close(document)
+      }
     }
     pageCount = 0
     pageSizes = []
+    pageFrames = []
+    pageSlots = []
+    activeImageViews.removeAll()
+    recycledImageViews.removeAll()
+    renderedPages.removeAll()
+    renderingPages.removeAll()
+    wantedPages.removeAll()
+    lastReportedPage = -1
+    lastLayoutWidth = 0
+    contentView.subviews.forEach { $0.removeFromSuperview() }
+    scrollView.zoomScale = 1
+    scrollView.contentSize = .zero
   }
 
   deinit {
     if let document {
-      docul_document_close(document)
+      queue.sync {
+        DoculEngine.shared.acquireOperation()
+        defer { DoculEngine.shared.releaseOperation() }
+        docul_document_close(document)
+      }
     }
+    DoculEngine.shared.releaseView()
+  }
+}
+
+public final class DoculThumbnailView: ExpoView {
+  private let imageView = UIImageView()
+  private let queue = DispatchQueue(label: "docul.thumbnail", qos: .userInitiated)
+  private var generation = 0
+
+  var source: DoculSource?
+  var page: Int = 0
+  var onLoadComplete = EventDispatcher()
+  var onError = EventDispatcher()
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    DoculEngine.shared.acquireView()
+    imageView.contentMode = .scaleAspectFit
+    imageView.backgroundColor = .white
+    addSubview(imageView)
+  }
+
+  override public func layoutSubviews() {
+    super.layoutSubviews()
+    imageView.frame = bounds
+  }
+
+  func reload() {
+    guard let source else { return }
+    closeDocument()
+    generation += 1
+    let ticket = generation
+    let page = self.page
+
+    guard let engine = DoculEngine.shared.handle else {
+      onError(["code": 100, "message": "docul engine is not initialized"])
+      return
+    }
+
+    queue.async { [weak self] in
+      guard let self else { return }
+      DoculEngine.shared.acquireOperation()
+      defer { DoculEngine.shared.releaseOperation() }
+
+      guard let document = doculOpen(engine: engine, source: source) else {
+        let error = doculError()
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.generation == ticket else { return }
+          self.onError(["code": error.code, "message": error.message])
+        }
+        return
+      }
+      defer { docul_document_close(document) }
+
+      var count: Int32 = 0
+      guard docul_get_page_count(document, &count).code == DOCUL_OK, count > 0 else {
+        let error = doculError()
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.generation == ticket else { return }
+          self.onError(["code": error.code, "message": error.message])
+        }
+        return
+      }
+      guard page >= 0, page < Int(count) else {
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.generation == ticket else { return }
+          self.onError(["code": 104, "message": "page index out of range"])
+        }
+        return
+      }
+
+      let edge = UInt32(max(max(self.bounds.width, self.bounds.height), 1))
+      // docul_render_thumbnail keeps the page aspect inside maxEdge.
+      guard let bitmap = docul_render_thumbnail(document, Int32(page), edge, DOCUL_FMT_RGBA) else {
+        let error = doculError()
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.generation == ticket else { return }
+          self.onError(["code": error.code, "message": error.message])
+        }
+        return
+      }
+      defer { docul_bitmap_destroy(bitmap) }
+      let image = doculBitmapToImage(bitmap)
+
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.generation == ticket else { return }
+        self.imageView.image = image
+        self.onLoadComplete(["page": page])
+      }
+    }
+  }
+
+  private func closeDocument() {
+    generation += 1
+    imageView.image = nil
+  }
+
+  deinit {
     DoculEngine.shared.releaseView()
   }
 }

@@ -127,6 +127,24 @@ Java_expo_modules_docul_DoculNative_renderPage(JNIEnv*, jclass,
 }
 
 JNIEXPORT jlong JNICALL
+Java_expo_modules_docul_DoculNative_renderPageProgressive(
+    JNIEnv*, jclass, jlong document, jint page_index, jint width_px,
+    jint height_px, jint format) {
+  docul_render_params params{};
+  params.page_index = page_index;
+  params.scale = 1.0f;
+  params.use_target_size = 1;
+  params.width_px = width_px;
+  params.height_px = height_px;
+  params.rotation = 0;
+  params.flags = 0x01;
+  params.format = format == 1 ? DOCUL_FMT_RGBA : DOCUL_FMT_BGRA;
+  params.no_cache = 0;
+  return to_handle(docul_render_page_progressive(
+      from_handle<docul_document>(document), &params, nullptr, nullptr));
+}
+
+JNIEXPORT jlong JNICALL
 Java_expo_modules_docul_DoculNative_renderThumbnail(JNIEnv*, jclass,
                                                     jlong document,
                                                     jint page_index,

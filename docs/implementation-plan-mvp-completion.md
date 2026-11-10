@@ -66,20 +66,29 @@ builds and the fixture-based exit criteria still need to run in platform CI.
 
 ## Phase 8 — Implement the mobile viewer
 
-- [ ] Replace the single-image iOS view with a multi-page scroll container
+- [x] Replace the single-image iOS view with a multi-page scroll container
   backed by PDFium-rendered page images.
-- [ ] Implement the Android equivalent using recycled page views and bitmap
+- [x] Implement the Android equivalent using recycled page views and bitmap
   ownership that is safe across the JNI boundary.
-- [ ] Render only visible pages plus a small prefetch window; cancel obsolete
+- [x] Render only visible pages plus a small prefetch window; cancel obsolete
   progressive renders.
-- [ ] Implement pinch zoom, `maxZoom`, viewport sizing, rotation handling, and
+- [x] Implement pinch zoom, `maxZoom`, viewport sizing, rotation handling, and
   page-change events with zero-based page indices documented consistently.
-- [ ] Add `PdfThumbnail` to the TypeScript API and native view registrations.
-- [ ] Keep loading, empty, and error states explicit and accessible.
+- [x] Add `PdfThumbnail` to the TypeScript API and native view registrations.
+- [x] Keep loading, empty, and error states explicit and accessible.
 
 **Exit criteria:** a 10-page fixture scrolls and zooms on both platforms, page
 events match the visible page, and memory remains bounded during repeated
 scrolling and zooming.
+
+**Status:** implementation complete. Both platforms now use bounded recycled
+page image views, virtual page geometry, visible-range rendering with one
+viewport prefetch, zoom-aware rerendering, rotation/size relayout, explicit
+loading and error states, and zero-based page events. Document close and page
+rendering are serialized through the platform executors; obsolete queued
+progressive renders are skipped before entering PDFium, and completed stale
+results are discarded. Platform builds and the 10-page device/simulator exit
+criteria remain validation work because this host has no Xcode or Android SDK.
 
 ## Phase 9 — Networking and document lifecycle
 
