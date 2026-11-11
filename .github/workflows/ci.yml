@@ -16,7 +16,38 @@ jobs:
       - run: npm ci
       - run: npm test -- --runInBand
       - run: npm run build
-      - run: npm pack --dry-run
+      # prepack builds the iOS xcframework with lipo, which does not exist on
+      # Linux. The real packaging path is verified by the `package` job below.
+      - run: npm pack --dry-run --ignore-scripts
+
+  package:
+    name: npm package (macOS)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build npm package (runs prepack)
+        run: npm pack
+      - name: Verify packaged native artifacts
+        run: |
+          tarball="$(ls -1t docul-*.tgz | head -n 1)"
+          echo "tarball: ${tarball}"
+          tar -tzf "${tarball}" > pack-contents.txt
+          grep -qx "package/build/index.js" pack-contents.txt
+          grep -qx "package/build/index.d.ts" pack-contents.txt
+          grep -qx "package/ios/pdfium.xcframework/Info.plist" pack-contents.txt
+          grep -qx "package/ios/pdfium.xcframework/ios-arm64_x86_64-simulator/pdfium.framework/pdfium" pack-contents.txt
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            grep -qx "package/android/src/main/jniLibs/${abi}/libpdfium.so" pack-contents.txt
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: docul-*.tgz
 
   cpp:
     runs-on: macos-14
