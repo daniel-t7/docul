@@ -10,6 +10,7 @@
 #include <vector>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "document_impl.hpp"
 #include "bitmap_payload.hpp"
@@ -150,7 +151,7 @@ Result<RenderedBitmap> render_progressive(
   if (!size) return Result<RenderedBitmap>::failure(size.error());
   float scale = request.scale;
   if (request.use_target_size) {
-    if (request.width_px <= 0 || request.height_px <= 0) {
+    if (request.width_px <= 0 && request.height_px <= 0) {
       return Result<RenderedBitmap>::failure(docul_error::invalid_argument,
                                              "progressive render: invalid target size");
     }
@@ -159,8 +160,15 @@ Result<RenderedBitmap> render_progressive(
     const bool quarter_turn = (request.rotation % 2) != 0;
     const float rotated_width = quarter_turn ? page_height : page_width;
     const float rotated_height = quarter_turn ? page_width : page_height;
-    scale = std::min(request.width_px / rotated_width,
-                     request.height_px / rotated_height);
+    // A missing target dimension is derived from the page aspect ratio, which
+    // matches Document::render() and the RenderRequest contract.
+    const float scale_x =
+        request.width_px > 0 ? request.width_px / rotated_width
+                             : std::numeric_limits<float>::infinity();
+    const float scale_y =
+        request.height_px > 0 ? request.height_px / rotated_height
+                              : std::numeric_limits<float>::infinity();
+    scale = std::min(scale_x, scale_y);
   }
   if (!(scale > 0) || !std::isfinite(scale)) {
     return Result<RenderedBitmap>::failure(docul_error::invalid_argument,

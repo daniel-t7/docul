@@ -89,6 +89,11 @@ jobs:
       - name: Fetch Android PDFium
         working-directory: cpp
         run: ./scripts/fetch-pdfium.sh --platform android
+      # CMake can link PDFium straight from cpp/third_party, but the shared
+      # library is only packaged into the AAR/APK when it also lives under
+      # src/main/jniLibs/<abi>. Stage both the .so files and the headers.
+      - name: Stage Android PDFium
+        run: ./scripts/stage-android-pdfium.sh
       - name: Install example dependencies
         working-directory: example
         run: npm install
@@ -123,7 +128,23 @@ jobs:
         working-directory: example/ios
         run: |
           pod install
-          xcodebuild -workspace docul-example.xcworkspace \
-            -scheme docul-example \
+          # `expo prebuild` sanitizes the app name for the Xcode project
+          # ("docul-example" -> "doculexample"), so discover the generated
+          # workspace/scheme instead of assuming the app.json name.
+          workspace="$(find . -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          if [[ -z "${workspace}" ]]; then
+            echo "no Xcode workspace generated" >&2
+            exit 1
+          fi
+          scheme="$(basename "${workspace}" .xcworkspace)"
+          # CI has no Apple Developer certificate; build an unsigned simulator
+          # binary so xcodebuild does not try to codesign it.
+          xcodebuild -workspace "${workspace}" \
+            -scheme "${scheme}" \
+            -configuration Debug \
+            -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug build
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build

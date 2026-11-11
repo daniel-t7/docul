@@ -2,7 +2,7 @@ import ExpoModulesCore
 import UIKit
 import DoculCore
 
-private struct DoculSource: Record {
+struct DoculSource: Record {
   @Field var uri: String = ""
   @Field var headers: [String: String]? = nil
   @Field var password: String? = nil
@@ -105,10 +105,9 @@ final class DoculEngine {
 private func doculError() -> (code: Int32, message: String) {
   let result = docul_last_error()
   let message = withUnsafeBytes(of: result.message) { raw -> String in
-    let bytes = raw.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-    return String(decoding: bytes, as: UTF8.self)
+    return String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
   }
-  return (result.code, message)
+  return (Int32(bitPattern: result.code.rawValue), message)
 }
 
 // Maps bridge-level download failures to stable event codes. Core error
@@ -556,6 +555,9 @@ public final class DoculThumbnailView: ExpoView {
     generation += 1
     let ticket = generation
     let page = self.page
+    // UIKit geometry must be read on the main thread; reload() is called from
+    // the prop setter.
+    let edge = UInt32(max(max(bounds.width, bounds.height), 1))
 
     guard let engine = DoculEngine.shared.handle else {
       onError(["code": 100, "message": "docul engine is not initialized"])
@@ -605,7 +607,6 @@ public final class DoculThumbnailView: ExpoView {
         return
       }
 
-      let edge = UInt32(max(max(self.bounds.width, self.bounds.height), 1))
       // docul_render_thumbnail keeps the page aspect inside maxEdge.
       guard let bitmap = docul_render_thumbnail(document, Int32(page), edge, DOCUL_FMT_RGBA) else {
         let error = doculError()

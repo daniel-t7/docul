@@ -241,7 +241,7 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
   private val renderedPages = mutableSetOf<Int>()
   private val renderedBitmaps = mutableMapOf<Int, Bitmap>()
   private val renderingPages = mutableSetOf<Int>()
-  private var wantedPages = mutableSetOf<Int>()
+  private val wantedPages = mutableSetOf<Int>()
   private var lastReportedPage = -1
   private val activeConnection = AtomicReference<HttpURLConnection?>()
   @Volatile private var downloadCancelled = false
@@ -400,7 +400,7 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
     renderedPages.clear()
     renderedBitmaps.clear()
     renderingPages.clear()
-    wantedPages = emptySet()
+    wantedPages.clear()
 
     applyZoomLayout()
     onLoadComplete(mapOf("numberOfPages" to count))
@@ -424,7 +424,7 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
   }
 
   private fun invalidateRenderedPages() {
-    wantedPages = emptySet()
+    wantedPages.clear()
     renderedBitmaps.values.forEach { it.recycleIfSafe() }
     renderedBitmaps.clear()
     renderedPages.clear()
@@ -447,7 +447,8 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
       y += height
     }
     val active = pagesContainer.setVisiblePages(needed)
-    wantedPages = active
+    wantedPages.clear()
+    wantedPages.addAll(active)
 
     val evicted = renderedPages - active
     for (index in evicted) {
@@ -563,7 +564,7 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
     renderedBitmaps.values.forEach { it.recycleIfSafe() }
     renderedBitmaps.clear()
     renderingPages.clear()
-    wantedPages = emptySet()
+    wantedPages.clear()
     lastReportedPage = -1
     zoomScale = 1f
     gestureScale = 1f
@@ -772,59 +773,7 @@ class DoculThumbnailView(context: android.content.Context, appContext: expo.modu
     executor.execute {
       DoculEngine.acquireOperation()
       try {
-        val engine = DoculEngine.handle
-        if (engine == 0L) {
-          postError(ticket, 100, "docul engine is not initialized")
-          return
-        }
-        val doc = try {
-          openDoculDocument(
-            context, engine, uri, password, data, headers,
-            activeConnection, { downloadCancelled },
-          )
-        } catch (e: DoculRemoteException) {
-          postError(ticket, remoteErrorCode(e), e.message ?: "download failed")
-          return
-        }
-        if (doc == null) {
-          postError(ticket, 2, "unsupported source: ${uri ?: "inline data"}")
-          return
-        }
-        if (doc == 0L) {
-          postError(ticket, DoculNative.lastErrorCode(), DoculNative.lastErrorMessage())
-          return
-        }
-        try {
-          val count = DoculNative.getPageCount(doc)
-          if (count < 0) {
-            postError(ticket, DoculNative.lastErrorCode(), DoculNative.lastErrorMessage())
-            return
-          }
-          if (page < 0 || page >= count) {
-            postError(ticket, 104, "page index out of range")
-            return
-          }
-          val handle = DoculNative.renderThumbnail(doc, page, edge, 1)
-          val bitmap = if (handle != 0L) {
-            doculBitmapToAndroid(handle).also { DoculNative.destroyBitmap(handle) }
-          } else {
-            null
-          }
-          if (bitmap == null) {
-            postError(ticket, DoculNative.lastErrorCode(), DoculNative.lastErrorMessage())
-            return
-          }
-          mainHandler.post {
-            if (ticket != generation.get()) {
-              bitmap.recycle()
-              return@post
-            }
-            imageView.setImageBitmap(bitmap)
-            onLoadComplete(mapOf("page" to page))
-          }
-        } finally {
-          DoculNative.closeDocument(doc)
-        }
+        renderThumbnail(ticket, uri, password, data, headers, edge)
       } catch (t: Throwable) {
         if (ticket == generation.get()) {
           postError(ticket, 1, t.message ?: "unknown native error")
@@ -832,6 +781,72 @@ class DoculThumbnailView(context: android.content.Context, appContext: expo.modu
       } finally {
         DoculEngine.releaseOperation()
       }
+    }
+  }
+
+  // Runs on the single-thread executor. Kept out of the Runnable lambda because
+  // the executor is not inline, so early `return` statements inside it would be
+  // non-local returns and are rejected by the Kotlin compiler.
+  private fun renderThumbnail(
+    ticket: Long,
+    uri: String?,
+    password: String?,
+    data: String?,
+    headers: Map<String, String>,
+    edge: Int,
+  ) {
+    val engine = DoculEngine.handle
+    if (engine == 0L) {
+      postError(ticket, 100, "docul engine is not initialized")
+      return
+    }
+    val doc = try {
+      openDoculDocument(
+        context, engine, uri, password, data, headers,
+        activeConnection, { downloadCancelled },
+      )
+    } catch (e: DoculRemoteException) {
+      postError(ticket, remoteErrorCode(e), e.message ?: "download failed")
+      return
+    }
+    if (doc == null) {
+      postError(ticket, 2, "unsupported source: ${uri ?: "inline data"}")
+      return
+    }
+    if (doc == 0L) {
+      postError(ticket, DoculNative.lastErrorCode(), DoculNative.lastErrorMessage())
+      return
+    }
+    try {
+      val count = DoculNative.getPageCount(doc)
+      if (count < 0) {
+        postError(ticket, DoculNative.lastErrorCode(), DoculNative.lastErrorMessage())
+        return
+      }
+      if (page < 0 || page >= count) {
+        postError(ticket, 104, "page index out of range")
+        return
+      }
+      val handle = DoculNative.renderThumbnail(doc, page, edge, 1)
+      val bitmap = if (handle != 0L) {
+        doculBitmapToAndroid(handle).also { DoculNative.destroyBitmap(handle) }
+      } else {
+        null
+      }
+      if (bitmap == null) {
+        postError(ticket, DoculNative.lastErrorCode(), DoculNative.lastErrorMessage())
+        return
+      }
+      mainHandler.post {
+        if (ticket != generation.get()) {
+          bitmap.recycle()
+          return@post
+        }
+        imageView.setImageBitmap(bitmap)
+        onLoadComplete(mapOf("page" to page))
+      }
+    } finally {
+      DoculNative.closeDocument(doc)
     }
   }
 

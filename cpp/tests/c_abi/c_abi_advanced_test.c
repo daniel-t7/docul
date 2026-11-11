@@ -162,6 +162,35 @@ int main(void) {
       CHECK(info.width > 0 && info.height > 0);
       CHECK(docul_bitmap_destroy(bitmap).code == DOCUL_OK);
     }
+
+    // use_target_size/width_px/height_px must reach the renderer through the
+    // C ABI. hello.pdf is 595x842pt: a 300px-wide box yields 300x425.
+    params.use_target_size = 1;
+    params.width_px = 300;
+    params.height_px = 0;
+    bitmap = docul_render_page_progressive(document, &params, NULL, NULL);
+    CHECK(bitmap != NULL);
+    if (bitmap) {
+      docul_bitmap_info info;
+      CHECK(docul_bitmap_get_info(bitmap, &info).code == DOCUL_OK);
+      CHECK(info.width == 300);
+      CHECK(info.height == 425);
+      CHECK(docul_bitmap_destroy(bitmap).code == DOCUL_OK);
+    }
+
+    // A square box fits the portrait page by height: 141x200.
+    params.width_px = 200;
+    params.height_px = 200;
+    bitmap = docul_render_page_progressive(document, &params, NULL, NULL);
+    CHECK(bitmap != NULL);
+    if (bitmap) {
+      docul_bitmap_info info;
+      CHECK(docul_bitmap_get_info(bitmap, &info).code == DOCUL_OK);
+      CHECK(info.width == 141);
+      CHECK(info.height == 200);
+      CHECK(docul_bitmap_destroy(bitmap).code == DOCUL_OK);
+    }
+
     CHECK(docul_render_page_progressive(document, &params, cancel_always,
                                         NULL) == NULL);
   }

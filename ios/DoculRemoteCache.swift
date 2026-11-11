@@ -108,7 +108,7 @@ final class DoculRemoteCache {
     }
 
     let semaphore = DispatchSemaphore(value: 0)
-    var outcome: Result<Data, Error>!
+    var outcome: Result<Data, Error>?
     let task = session.downloadTask(with: request) { location, response, error in
       defer { semaphore.signal() }
       if let error {
@@ -142,6 +142,9 @@ final class DoculRemoteCache {
     semaphore.wait()
     taskBox.set(nil)
 
+    guard let outcome else {
+      throw DoculRemoteError.network("download did not complete")
+    }
     switch outcome {
     case .success(let data):
       return data

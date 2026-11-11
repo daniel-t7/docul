@@ -195,8 +195,10 @@ docul_bitmap* docul_render_page_progressive(docul_document* document,
   }
   RenderRequest request;
   request.page_index = params->page_index; request.scale = params->scale;
+  request.use_target_size = params->use_target_size != 0;
+  request.width_px = params->width_px; request.height_px = params->height_px;
   request.rotation = params->rotation; request.flags = params->flags;
-  request.format = format(params->format);
+  request.format = format(params->format); request.no_cache = params->no_cache != 0;
   auto rendered = render_progressive(*document->value, request, [callback, user] {
     return callback && callback(user) != 0;
   });
