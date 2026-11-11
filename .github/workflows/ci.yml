@@ -1,5 +1,7 @@
 name: docul CI
 
+# Standard GitHub-hosted runners only. Custom labels such as
+# `macos-14-arm64-us-xl` are not available to this repository.
 on:
   push:
   pull_request:
@@ -84,6 +86,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Fetch Android PDFium
+        working-directory: cpp
+        run: ./scripts/fetch-pdfium.sh --platform android
       - name: Install example dependencies
         working-directory: example
         run: npm install
