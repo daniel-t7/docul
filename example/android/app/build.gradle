@@ -20,6 +20,13 @@ react {
     cliFile = new File(["node", "--print", "require.resolve('@expo/cli', { paths: [require.resolve('expo/package.json')] })"].execute(null, rootDir).text.trim())
     bundleCommand = "export:embed"
 
+    // Bundle the JS (and assets) into every variant, including debug, so the
+    // debug APK runs offline without a Metro server. The legacy
+    // `project.ext.react = [bundleInDebug: true]` flag is ignored by the React
+    // Native Gradle plugin; `debuggableVariants` is the supported equivalent
+    // (variants listed here skip bundling).
+    debuggableVariants = []
+
     /* Folders */
      //   The root of your project, i.e. where "package.json" lives. Default is '../..'
     // root = file("../../")
