@@ -20,7 +20,7 @@ export type PdfViewProps = {
   onError?: (event: PdfErrorEvent) => void;
 };
 
-const NativePdfView = requireNativeViewManager('DoculPdfView');
+const NativePdfView = requireNativeViewManager('Docul', 'DoculPdfView');
 
 export function PdfView({ source, ...props }: PdfViewProps) {
   return <NativePdfView {...props} source={toNativeSource(source)} />;

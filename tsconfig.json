@@ -2,7 +2,11 @@
   "compilerOptions": {
     "target": "ES2020",
     "module": "ESNext",
-    "moduleResolution": "Bundler",
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    // TypeScript 6 deprecates the legacy `node` (node10) resolver; the SDK
+    // still targets Metro's classic Node-style resolution.
+    "ignoreDeprecations": "6.0",
     "jsx": "react-jsx",
     "strict": true,
     "declaration": true,

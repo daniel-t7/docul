@@ -94,6 +94,10 @@ jobs:
       # src/main/jniLibs/<abi>. Stage both the .so files and the headers.
       - name: Stage Android PDFium
         run: ./scripts/stage-android-pdfium.sh
+      # Metro bundles the example's JS from `docul`'s compiled output, so build
+      # the package before Gradle runs the release bundling task.
+      - name: Build docul JS package
+        run: npm run build
       - name: Install example dependencies
         working-directory: example
         run: npm install

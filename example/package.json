@@ -2,11 +2,14 @@
   "name": "docul-example",
   "version": "0.1.0",
   "private": true,
-  "main": "node_modules/expo/AppEntry.js",
+  "main": "index.js",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
-    "ios": "expo run:ios"
+    "ios": "expo run:ios",
+    "prestart": "npm --prefix .. run build",
+    "preandroid": "npm --prefix .. run build",
+    "preios": "npm --prefix .. run build"
   },
   "dependencies": {
     "docul": "file:..",

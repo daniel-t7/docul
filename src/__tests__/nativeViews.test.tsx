@@ -4,7 +4,10 @@
 jest.mock(
   'expo-modules-core',
   () => ({
-    requireNativeViewManager: jest.fn((name: string) => `native:${name}`),
+    requireNativeViewManager: jest.fn(
+      (moduleName: string, viewName?: string) =>
+        `native:${moduleName}${viewName ? `_${viewName}` : ''}`,
+    ),
   }),
   { virtual: true },
 );
@@ -35,7 +38,7 @@ describe('native view registration', () => {
     PdfView({ source: 'file:///tmp/a.pdf', maxZoom: 3 });
     expect(jsxMock).toHaveBeenCalledTimes(1);
     const [type, props] = jsxMock.mock.calls[0];
-    expect(type).toBe('native:DoculPdfView');
+    expect(type).toBe('native:Docul_DoculPdfView');
     expect(props.source).toEqual({ uri: 'file:///tmp/a.pdf' });
     expect(props.maxZoom).toBe(3);
   });
@@ -54,7 +57,7 @@ describe('native view registration', () => {
   it('PdfThumbnail renders DoculThumbnailView with page and source', () => {
     PdfThumbnail({ source: 'file:///tmp/a.pdf', page: 2 });
     const [type, props] = jsxMock.mock.calls[0];
-    expect(type).toBe('native:DoculThumbnailView');
+    expect(type).toBe('native:Docul_DoculThumbnailView');
     expect(props.source).toEqual({ uri: 'file:///tmp/a.pdf' });
     expect(props.page).toBe(2);
   });

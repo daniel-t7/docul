@@ -158,10 +158,42 @@ private fun readContentUri(context: android.content.Context, uri: String): ByteA
 }
 
 private fun resolveLocalPath(uri: String): String? {
-  return when {
-    uri.startsWith("file://") -> URI(uri).path
-    uri.startsWith("/") -> uri
-    else -> null
+  return try {
+    when {
+      uri.startsWith("file://") -> Uri.parse(uri).path ?: uri.removePrefix("file://")
+      uri.startsWith("/") -> uri
+      else -> null
+    }
+  } catch (_: Exception) {
+    if (uri.startsWith("file://")) uri.removePrefix("file://") else null
+  }
+}
+
+// Simple HTTP fetch for local/dev sources (e.g. Metro bundler http://localhost).
+// No caching, no redirect limit — intentionally minimal.
+private fun fetchHttp(
+  url: String,
+  headers: Map<String, String>,
+  connectionRef: AtomicReference<HttpURLConnection?>,
+  isCancelled: () -> Boolean,
+): ByteArray {
+  val connection = java.net.URL(url).openConnection() as HttpURLConnection
+  connectionRef.set(connection)
+  try {
+    connection.requestMethod = "GET"
+    connection.connectTimeout = 15_000
+    connection.readTimeout = 30_000
+    headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+    connection.connect()
+    if (isCancelled()) throw DoculRemoteException.Cancelled()
+    val code = connection.responseCode
+    if (code !in 200..299) throw DoculRemoteException.InvalidResponse(code)
+    val bytes = connection.inputStream.use { it.readBytes() }
+    if (isCancelled()) throw DoculRemoteException.Cancelled()
+    return bytes
+  } finally {
+    connectionRef.set(null)
+    connection.disconnect()
   }
 }
 
@@ -206,6 +238,11 @@ private fun openDoculDocument(
         context, uri, headers, connectionRef, isCancelled)
       DoculNative.openMemory(engine, bytes, password)
     }
+    uri != null && uri.startsWith("http://") -> {
+      // http:// is allowed for local/dev sources only (e.g. Metro bundler).
+      val bytes = fetchHttp(uri, headers, connectionRef, isCancelled)
+      DoculNative.openMemory(engine, bytes, password)
+    }
     uri != null && uri.startsWith("content://") -> {
       val bytes = readContentUri(context, uri) ?: return null
       DoculNative.openMemory(engine, bytes, password)
@@ -219,6 +256,8 @@ private fun openDoculDocument(
 
 class DoculPdfView(context: android.content.Context, appContext: expo.modules.kotlin.AppContext) :
   ExpoView(context, appContext) {
+  override val shouldUseAndroidLayout = true
+
   private val onLoadComplete by EventDispatcher()
   private val onPageChange by EventDispatcher()
   private val onError by EventDispatcher()
@@ -270,13 +309,18 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
     setBackgroundColor(Color.WHITE)
     pagesContainer.pivotX = 0f
     pagesContainer.pivotY = 0f
-    scrollView.addView(pagesContainer)
-    addView(scrollView)
+    scrollView.isFillViewport = true
+    scrollView.addView(pagesContainer, ViewGroup.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ))
+    addView(scrollView, LayoutParams(
+      LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT
+    ))
     statusLabel.gravity = Gravity.CENTER
     statusLabel.setTextColor(Color.DKGRAY)
     statusLabel.visibility = View.GONE
-    addView(statusLabel, ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+    addView(statusLabel, LayoutParams(
+      LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT
     ))
     scrollView.setOnTouchListener { _, event ->
       scaleDetector.onTouchEvent(event)
@@ -287,6 +331,20 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
       scheduleVisiblePages()
     }
     DoculEngine.acquireView()
+  }
+
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    scrollView.measure(widthMeasureSpec, heightMeasureSpec)
+    statusLabel.measure(widthMeasureSpec, heightMeasureSpec)
+  }
+
+  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+    super.onLayout(changed, left, top, right, bottom)
+    val w = right - left
+    val h = bottom - top
+    scrollView.layout(0, 0, w, h)
+    statusLabel.layout(0, 0, w, h)
   }
 
   fun open(
@@ -473,9 +531,12 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
         }
         DoculEngine.acquireOperation()
         val bitmap = try {
-          val handle = DoculNative.renderPageProgressive(
+          var handle = DoculNative.renderPageProgressive(
             doc, index, targetWidth, targetHeight, 1
           )
+          if (handle == 0L) {
+            handle = DoculNative.renderPage(doc, index, targetWidth, targetHeight, 1)
+          }
           if (handle != 0L) {
             doculBitmapToAndroid(handle).also { DoculNative.destroyBitmap(handle) }
           } else {
@@ -620,7 +681,11 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
     }
 
     fun setBitmap(page: Int, bitmap: Bitmap) {
-      pageSlots[page]?.setImageBitmap(bitmap)
+      val view = pageSlots[page]
+      view?.setImageBitmap(bitmap)
+      view?.requestLayout()
+      view?.invalidate()
+      invalidate()
     }
 
     fun clearBitmap(page: Int) {
@@ -723,6 +788,8 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
 
 class DoculThumbnailView(context: android.content.Context, appContext: expo.modules.kotlin.AppContext) :
   ExpoView(context, appContext) {
+  override val shouldUseAndroidLayout = true
+
   private val onLoadComplete by EventDispatcher()
   private val onError by EventDispatcher()
 
@@ -740,7 +807,17 @@ class DoculThumbnailView(context: android.content.Context, appContext: expo.modu
     DoculEngine.acquireView()
     imageView.scaleType = ImageView.ScaleType.FIT_CENTER
     imageView.setBackgroundColor(Color.WHITE)
-    addView(imageView)
+    addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+  }
+
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    imageView.measure(widthMeasureSpec, heightMeasureSpec)
+  }
+
+  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+    super.onLayout(changed, left, top, right, bottom)
+    imageView.layout(0, 0, right - left, bottom - top)
   }
 
   fun setSource(source: Map<String, Any?>) {

@@ -11,7 +11,7 @@ export type PdfThumbnailProps = {
   onError?: (event: PdfErrorEvent) => void;
 };
 
-const NativePdfThumbnail = requireNativeViewManager('DoculThumbnailView');
+const NativePdfThumbnail = requireNativeViewManager('Docul', 'DoculThumbnailView');
 
 export function PdfThumbnail({ source, ...props }: PdfThumbnailProps) {
   return <NativePdfThumbnail {...props} source={toNativeSource(source)} />;
