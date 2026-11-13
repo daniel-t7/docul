@@ -100,14 +100,14 @@ jobs:
       - name: Prebuild Android project
         working-directory: example
         run: npx expo prebuild --platform android --no-install
-      - name: Build debug APK
+      - name: Build release APK
         working-directory: example/android
-        run: ./gradlew assembleDebug --no-daemon
-      - name: Upload Debug APK
+        run: ./gradlew assembleRelease --no-daemon
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: docul-demo-app
-          path: example/android/app/build/outputs/apk/debug/app-debug.apk
+          path: example/android/app/build/outputs/apk/release/*.apk
 
   ios:
     name: iOS compile (example app)
