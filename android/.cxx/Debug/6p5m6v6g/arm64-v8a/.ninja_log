@@ -1,0 +1,15 @@
+# ninja log v5
+4	1300	1794560791994558322	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/pdfium_global.cpp.o	b810dface2cc620a
+0	1472	1794560792165487561	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/error.cpp.o	ac600b63e0c86f38
+3	1511	1794560792203530818	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/page.cpp.o	406277331005c328
+21	1720	1794560792374813558	CMakeFiles/docul_jni.dir/docul_jni.cpp.o	540ad7d41f59ab34
+8	1900	1794560792563897592	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/page_cache.cpp.o	3a4f9110cd9d7d25
+15	1909	1794560792602648141	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/bitmap_cache.cpp.o	5dbc2b28011e6679
+9	1933	1794560792620526269	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/bitmap_payload.cpp.o	97337c20a9395453
+11	1950	1794560792634328813	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/thumbnail.cpp.o	c33902de947dcfa7
+6	2299	1794560792954348747	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/renderer.cpp.o	32001d06037f45bd
+2	2352	1794560793040626679	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/document.cpp.o	b73e9e26be0aa66a
+16	2435	1794560793126446861	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/advanced.cpp.o	7a5cedb7c483c281
+17	3095	1794560793779130480	CMakeFiles/docul_core.dir/Users/daniel/Documents/Projects/Other/docul/cpp/src/c_abi.cpp.o	a3886d5042eeb64b
+3095	3178	1794560793876046000	libdocul_core.a	a8e1d71bd662e5fc
+3179	3241	1794560793933388383	/Users/daniel/Documents/Projects/Other/docul/android/build/intermediates/cxx/Debug/6p5m6v6g/obj/arm64-v8a/libdocul_jni.so	8b745b668409d78d

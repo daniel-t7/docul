@@ -1,0 +1,35 @@
+{
+  "buildFiles": [
+    "/Users/daniel/Documents/Projects/Other/docul/android/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/Users/daniel/Library/Android/sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/Users/daniel/Documents/Projects/Other/docul/android/.cxx/Debug/6p5m6v6g/arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/Users/daniel/Library/Android/sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/Users/daniel/Documents/Projects/Other/docul/android/.cxx/Debug/6p5m6v6g/arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "docul_jni::@6890427a1f51a3e7e1df": {
+      "artifactName": "docul_jni",
+      "abi": "arm64-v8a",
+      "output": "/Users/daniel/Documents/Projects/Other/docul/android/build/intermediates/cxx/Debug/6p5m6v6g/obj/arm64-v8a/libdocul_jni.so",
+      "runtimeFiles": [
+        "/Users/daniel/Documents/Projects/Other/docul/android/src/main/jniLibs/arm64-v8a/libpdfium.so"
+      ]
+    },
+    "docul_core::@6890427a1f51a3e7e1df": {
+      "artifactName": "docul_core",
+      "abi": "arm64-v8a",
+      "output": "/Users/daniel/Documents/Projects/Other/docul/android/.cxx/Debug/6p5m6v6g/arm64-v8a/libdocul_core.a",
+      "runtimeFiles": []
+    }
+  }
+}
