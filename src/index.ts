@@ -11,6 +11,8 @@ export type {
   PdfLoadEvent,
   PdfPageChangeEvent,
   PdfErrorEvent,
+  PdfStrokeEvent,
+  DrawingTool,
 } from './PdfView';
 export type { PdfThumbnailProps } from './PdfThumbnail';
 

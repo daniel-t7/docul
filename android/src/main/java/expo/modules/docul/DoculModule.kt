@@ -4,9 +4,14 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.view.MotionEvent
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
@@ -35,7 +40,7 @@ class DoculModule : Module() {
       DoculEngine.destroy()
     }
     View(DoculPdfView::class) {
-      Events("onLoadComplete", "onPageChange", "onError")
+      Events("onLoadComplete", "onPageChange", "onError", "onStroke")
       Prop("source") { view: DoculPdfView, source: Map<String, Any?> ->
         view.open(
           uri = source["uri"] as? String,
@@ -46,6 +51,18 @@ class DoculModule : Module() {
       }
       Prop("maxZoom") { view: DoculPdfView, value: Double? ->
         view.maxZoom = (value ?: 5.0).toFloat()
+      }
+      Prop("drawingTool") { view: DoculPdfView, tool: String? ->
+        view.drawingTool = tool ?: "none"
+      }
+      Prop("drawingColor") { view: DoculPdfView, color: String? ->
+        view.drawingColor = parseColor(color)
+      }
+      Prop("drawingWidth") { view: DoculPdfView, width: Double? ->
+        view.drawingWidth = (width ?: 4.0).toFloat()
+      }
+      Prop("undoCount") { view: DoculPdfView, count: Int ->
+        view.undo(count)
       }
     }
     View(DoculThumbnailView::class) {
@@ -58,6 +75,11 @@ class DoculModule : Module() {
       }
     }
   }
+}
+
+private fun parseColor(hex: String?): Int {
+  if (hex == null) return Color.BLACK
+  return try { Color.parseColor(hex) } catch (_: Exception) { Color.BLACK }
 }
 
 // Process-wide engine handle shared by every DoculPdfView. The C ABI engine
@@ -261,6 +283,7 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
   private val onLoadComplete by EventDispatcher()
   private val onPageChange by EventDispatcher()
   private val onError by EventDispatcher()
+  private val onStroke by EventDispatcher()
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val executor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -285,7 +308,19 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
   private val activeConnection = AtomicReference<HttpURLConnection?>()
   @Volatile private var downloadCancelled = false
 
+  // Drawing state
   var maxZoom: Float = 5f
+  var drawingTool: String = "none"   // "none", "pen", "highlighter", "eraser"
+  var drawingColor: Int = Color.BLACK
+  var drawingWidth: Float = 4f
+  private var lastUndoCount = 0
+
+  fun undo(count: Int) {
+    if (count != lastUndoCount) {
+      lastUndoCount = count
+      pagesContainer.undoLastStroke()
+    }
+  }
 
   private val scaleDetector = android.view.ScaleGestureDetector(
     context,
@@ -322,7 +357,18 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
     addView(statusLabel, LayoutParams(
       LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT
     ))
+    // Forward touch events: drawing if tool active, else pinch-zoom / scroll.
     scrollView.setOnTouchListener { _, event ->
+      if (drawingTool != "none") {
+        // Translate scroll-relative coords to pagesContainer coords.
+        val ex = event.x + scrollView.scrollX
+        val ey = event.y + scrollView.scrollY
+        val consumed = pagesContainer.onDrawingTouch(event, ex, ey,
+          drawingTool, drawingColor, drawingWidth, zoomScale) { page, strokeCount ->
+          onStroke(mapOf("page" to page, "strokeCount" to strokeCount))
+        }
+        if (consumed) return@setOnTouchListener true
+      }
       scaleDetector.onTouchEvent(event)
       false
     }
@@ -640,24 +686,42 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
 
   /**
    * Keeps the document's full virtual height, but only attaches a bounded number
-   * of ImageViews for pages near the viewport. The child views are recycled as
-   * pages enter and leave the active range.
+   * of page slots near the viewport. Each slot is a FrameLayout containing:
+   *   - an ImageView with the rendered PDF bitmap
+   *   - a DrawingOverlayView for freehand strokes on that page
+   * Strokes persist in a per-page list even when slots are recycled.
    */
   private class VirtualPageContainer(context: android.content.Context) : ViewGroup(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val slots = ArrayList<ImageView>()
-    private val slotPages = ArrayList<Int>()
-    private val pageSlots = HashMap<Int, ImageView>()
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.rgb(230, 230, 232)
+    }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      color = Color.argb(40, 0, 0, 0)
+    }
+
+    // Slot pool: each slot is a FrameLayout with imageView + overlay
+    private data class Slot(
+      val frame: FrameLayout,
+      val imageView: ImageView,
+      val overlay: DrawingOverlayView,
+      var page: Int = -1,
+    )
+    private val slots = ArrayList<Slot>()
+    private val pageToSlot = HashMap<Int, Slot>()
+
+    // Persistent per-page strokes survive recycling
+    private val pageStrokes = HashMap<Int, MutableList<DrawingOverlayView.Stroke>>()
+
     private var heights = IntArray(0)
     private var contentWidth = 1
     private var zoom = 1f
-    private val gap = 8
-    private val poolSize = 8
+    private val gap = 16
+    private val poolSize = 6
+    private val cornerRadius = 8f
 
-    init {
-      setWillNotDraw(false)
-      paint.color = Color.rgb(245, 245, 245)
-    }
+    init { setWillNotDraw(false) }
+
+    // ── public API ──────────────────────────────────────────────────────────
 
     fun setPageModel(pageHeights: IntArray, width: Int, scale: Float) {
       clearPages()
@@ -670,100 +734,143 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
 
     fun setVisiblePages(pages: Set<Int>): Set<Int> {
       val active = pages.filter { it in heights.indices }.sorted().take(poolSize).toSet()
-      val keep = active.toSet()
-      pageSlots.keys.toList().filter { it !in keep }.forEach { unbind(it) }
-      active.forEach { page ->
-        if (!pageSlots.containsKey(page)) bind(page)
-      }
+      pageToSlot.keys.toList().filter { it !in active }.forEach { unbind(it) }
+      active.forEach { page -> if (!pageToSlot.containsKey(page)) bind(page) }
       requestLayout()
       invalidate()
       return active
     }
 
     fun setBitmap(page: Int, bitmap: Bitmap) {
-      val view = pageSlots[page]
-      view?.setImageBitmap(bitmap)
-      view?.requestLayout()
-      view?.invalidate()
+      val slot = pageToSlot[page] ?: return
+      slot.imageView.setImageBitmap(bitmap)
+      slot.imageView.invalidate()
       invalidate()
     }
 
-    fun clearBitmap(page: Int) {
-      pageSlots[page]?.setImageDrawable(null)
-    }
-
-    fun clearBitmaps() {
-      slots.forEach { it.setImageDrawable(null) }
-    }
+    fun clearBitmap(page: Int) { pageToSlot[page]?.imageView?.setImageDrawable(null) }
+    fun clearBitmaps() { slots.forEach { it.imageView.setImageDrawable(null) } }
 
     fun clearPages() {
-      slots.forEach { it.setImageDrawable(null) }
-      pageSlots.clear()
+      slots.forEach { it.imageView.setImageDrawable(null) }
+      pageToSlot.clear()
       slots.clear()
-      slotPages.clear()
       removeAllViews()
       heights = IntArray(0)
       requestLayout()
       invalidate()
     }
 
-    private fun bind(page: Int) {
-      val freeIndex = slotPages.indexOfFirst { it < 0 }
-      val slot = if (freeIndex >= 0) {
-        slots[freeIndex]
-      } else if (slots.size < poolSize) {
-          val view = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.FIT_XY
-            setBackgroundColor(Color.TRANSPARENT)
+    /** Route touch event into the correct page overlay. Returns true if consumed. */
+    fun onDrawingTouch(
+      event: MotionEvent,
+      ex: Float, ey: Float,
+      tool: String, color: Int, width: Float, zoom: Float,
+      onStroke: (page: Int, strokeCount: Int) -> Unit,
+    ): Boolean {
+      val page = pageAtY(ey.toInt()) ?: return false
+      val top = pageTop(page)
+      val localY = ey - top
+      val slot = pageToSlot[page] ?: return false
+      return slot.overlay.onDrawingTouch(event, ex, localY, tool, color, width) {
+        val list = pageStrokes.getOrPut(page) { mutableListOf() }
+        list.addAll(slot.overlay.strokes)
+        onStroke(page, list.size)
+      }
+    }
+
+    fun undoLastStroke() {
+      // Find the page with the most recent stroke and remove it
+      var latestPage = -1
+      var latestStroke: DrawingOverlayView.Stroke? = null
+      pageStrokes.forEach { (page, strokes) ->
+        if (strokes.isNotEmpty()) {
+          val last = strokes.last()
+          if (latestStroke == null || last.id > latestStroke!!.id) {
+            latestStroke = last; latestPage = page
           }
-          slots.add(view)
-          slotPages.add(-1)
-          addView(view)
-          view
-    } else return
-      val index = slots.indexOf(slot)
-      slotPages[index] = page
-      pageSlots[page] = slot
-      slot.setImageDrawable(null)
+        }
+      }
+      if (latestPage < 0) return
+      pageStrokes[latestPage]?.removeLast()
+      // Update active slot if visible
+      val slot = pageToSlot[latestPage]
+      slot?.overlay?.setStrokes(pageStrokes[latestPage] ?: mutableListOf())
+    }
+
+    // ── private helpers ────────────────────────────────────────────────────
+
+    private fun pageAtY(y: Int): Int? {
+      var top = 0
+      for (i in heights.indices) {
+        val h = (heights[i] * zoom).toInt().coerceAtLeast(1)
+        if (y in top..(top + h)) return i
+        top += h + gap
+      }
+      return null
+    }
+
+    private fun bind(page: Int) {
+      val freeSlot = slots.firstOrNull { it.page < 0 }
+      val slot = if (freeSlot != null) {
+        freeSlot
+      } else if (slots.size < poolSize) {
+        val frame = FrameLayout(context)
+        val iv = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_XY }
+        val ov = DrawingOverlayView(context)
+        frame.addView(iv, FrameLayout.LayoutParams(
+          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        frame.addView(ov, FrameLayout.LayoutParams(
+          FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        addView(frame)
+        Slot(frame, iv, ov).also { slots.add(it) }
+      } else return
+
+      slot.page = page
+      slot.imageView.setImageDrawable(null)
+      // Restore persisted strokes for this page
+      slot.overlay.setStrokes(pageStrokes[page] ?: mutableListOf())
+      pageToSlot[page] = slot
     }
 
     private fun unbind(page: Int) {
-      val slot = pageSlots.remove(page) ?: return
-      val index = slots.indexOf(slot)
-      if (index >= 0) slotPages[index] = -1
-      slot.setImageDrawable(null)
+      val slot = pageToSlot.remove(page) ?: return
+      // Persist strokes before recycling
+      pageStrokes[page] = slot.overlay.strokes.toMutableList()
+      slot.imageView.setImageDrawable(null)
+      slot.page = -1
     }
 
     private fun pageTop(page: Int): Int {
       var top = 0
-      for (index in 0 until page) top += (heights[index] * zoom).toInt().coerceAtLeast(1) + gap
+      for (i in 0 until page) top += (heights[i] * zoom).toInt().coerceAtLeast(1) + gap
       return top
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
       val total = if (heights.isEmpty()) 1 else
-        (0 until heights.size).sumOf { (heights[it] * zoom).toInt().coerceAtLeast(1) + gap } - gap
+        heights.indices.sumOf { (heights[it] * zoom).toInt().coerceAtLeast(1) + gap } - gap
       setMeasuredDimension(
         resolveSize(contentWidth, widthMeasureSpec),
         resolveSize(total.coerceAtLeast(1), heightMeasureSpec),
       )
-      slots.forEachIndexed { index, view ->
-        val page = slotPages[index]
-        if (page >= 0) {
-          view.measure(
+      slots.forEach { slot ->
+        if (slot.page >= 0) {
+          val ph = (heights[slot.page] * zoom).toInt().coerceAtLeast(1)
+          slot.frame.measure(
             MeasureSpec.makeMeasureSpec(contentWidth, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec((heights[page] * zoom).toInt().coerceAtLeast(1), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(ph, MeasureSpec.EXACTLY),
           )
         }
       }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-      slots.forEachIndexed { index, view ->
-        val page = slotPages[index]
-        if (page >= 0) {
-          val y = pageTop(page)
-          view.layout(0, y, contentWidth, y + (heights[page] * zoom).toInt().coerceAtLeast(1))
+      slots.forEach { slot ->
+        if (slot.page >= 0) {
+          val y = pageTop(slot.page)
+          val ph = (heights[slot.page] * zoom).toInt().coerceAtLeast(1)
+          slot.frame.layout(0, y, contentWidth, y + ph)
         }
       }
     }
@@ -772,8 +879,17 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
       super.onDraw(canvas)
       heights.indices.forEach { page ->
         val y = pageTop(page)
-        canvas.drawRect(0f, y.toFloat(), contentWidth.toFloat(),
-          (y + (heights[page] * zoom).toInt().coerceAtLeast(1)).toFloat(), paint)
+        val h = (heights[page] * zoom).toInt().coerceAtLeast(1)
+        // Drop shadow
+        canvas.drawRoundRect(
+          4f, (y + 4).toFloat(), (contentWidth + 4).toFloat(), (y + h + 4).toFloat(),
+          cornerRadius, cornerRadius, shadowPaint
+        )
+        // Page background
+        canvas.drawRoundRect(
+          0f, y.toFloat(), contentWidth.toFloat(), (y + h).toFloat(),
+          cornerRadius, cornerRadius, bgPaint
+        )
       }
     }
   }
@@ -783,6 +899,118 @@ class DoculPdfView(context: android.content.Context, appContext: expo.modules.ko
     executor.shutdown()
     DoculEngine.releaseView()
     super.onDetachedFromWindow()
+  }
+}
+
+/**
+ * Transparent canvas overlay that handles freehand drawing (pen, highlighter, eraser)
+ * on top of a PDF page. Strokes are stored as Path objects with their paint settings.
+ */
+class DrawingOverlayView(context: android.content.Context) : View(context) {
+  data class Stroke(
+    val id: Long,
+    val path: Path,
+    val paint: Paint,
+  )
+
+  private val _strokes = mutableListOf<Stroke>()
+  val strokes: List<Stroke> get() = _strokes
+
+  private var currentPath: Path? = null
+  private var currentPaint: Paint? = null
+  private var currentTool: String = "pen"
+  private var strokeIdCounter = System.currentTimeMillis()
+  private var onStrokeEnd: (() -> Unit)? = null
+
+  init { setWillNotDraw(false) }
+
+  fun setStrokes(list: List<Stroke>) {
+    _strokes.clear()
+    _strokes.addAll(list)
+    invalidate()
+  }
+
+  /** Returns true if the touch was consumed (drawing active). */
+  fun onDrawingTouch(
+    event: MotionEvent, x: Float, y: Float,
+    tool: String, color: Int, strokeWidth: Float,
+    onDone: () -> Unit,
+  ): Boolean {
+    onStrokeEnd = onDone
+    currentTool = tool
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        currentPath = Path().apply { moveTo(x, y) }
+        currentPaint = buildPaint(tool, color, strokeWidth)
+      }
+      MotionEvent.ACTION_MOVE -> {
+        currentPath?.lineTo(x, y)
+      }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        val p = currentPath
+        val paint = currentPaint
+        if (p != null && paint != null) {
+          if (tool == "eraser") {
+            eraseAt(p)
+          } else {
+            _strokes.add(Stroke(strokeIdCounter++, p, paint))
+          }
+          onStrokeEnd?.invoke()
+        }
+        currentPath = null
+        currentPaint = null
+      }
+    }
+    invalidate()
+    return true
+  }
+
+  private fun buildPaint(tool: String, color: Int, strokeWidth: Float): Paint {
+    return Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      style = Paint.Style.STROKE
+      strokeCap = Paint.Cap.ROUND
+      strokeJoin = Paint.Join.ROUND
+      when (tool) {
+        "highlighter" -> {
+          this.color = Color.argb(80,
+            Color.red(color), Color.green(color), Color.blue(color))
+          this.strokeWidth = strokeWidth * 5f
+          xfermode = null
+        }
+        "eraser" -> {
+          this.color = Color.TRANSPARENT
+          this.strokeWidth = strokeWidth * 6f
+          xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        }
+        else -> { // pen
+          this.color = color
+          this.strokeWidth = strokeWidth
+          xfermode = null
+        }
+      }
+    }
+  }
+
+  private fun eraseAt(eraserPath: Path) {
+    // Remove strokes whose bounds intersect the eraser path
+    val eraserBounds = android.graphics.RectF()
+    eraserPath.computeBounds(eraserBounds, true)
+    eraserBounds.inset(-20f, -20f)
+    val iter = _strokes.iterator()
+    while (iter.hasNext()) {
+      val stroke = iter.next()
+      val strokeBounds = android.graphics.RectF()
+      stroke.path.computeBounds(strokeBounds, true)
+      if (android.graphics.RectF.intersects(eraserBounds, strokeBounds)) {
+        iter.remove()
+      }
+    }
+  }
+
+  override fun onDraw(canvas: Canvas) {
+    super.onDraw(canvas)
+    _strokes.forEach { canvas.drawPath(it.path, it.paint) }
+    currentPath?.let { currentPaint?.let { paint -> canvas.drawPath(it, paint) } }
   }
 }
 

@@ -22,7 +22,19 @@ public final class DoculModule: Module {
       Prop("maxZoom") { (view: DoculPdfView, value: Double?) in
         view.maxZoom = CGFloat(value ?? 5)
       }
-      Events("onLoadComplete", "onPageChange", "onError")
+      Prop("drawingTool") { (view: DoculPdfView, tool: String?) in
+        view.drawingTool = tool ?? "none"
+      }
+      Prop("drawingColor") { (view: DoculPdfView, color: String?) in
+        view.drawingColor = UIColor(hexString: color ?? "#000000")
+      }
+      Prop("drawingWidth") { (view: DoculPdfView, width: Double?) in
+        view.drawingWidth = CGFloat(width ?? 4)
+      }
+      Prop("undoCount") { (view: DoculPdfView, count: Int) in
+        view.undo(count: count)
+      }
+      Events("onLoadComplete", "onPageChange", "onError", "onStroke")
     }
     View(DoculThumbnailView.self) {
       Prop("source") { (view: DoculThumbnailView, source: DoculSource) in
@@ -204,12 +216,58 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
   private var lastLayoutWidth: CGFloat = 0
   private var downloadBox = DoculDownloadTaskBox()
 
+  // Persistent strokes per page across slot recycling
+  private var pageStrokes: [Int: [IosStroke]] = [:]
+  private var activeDrawingOverlays: [Int: IosDrawingOverlayView] = [:]
+
+  var drawingTool: String = "none" {
+    didSet {
+      // Disable scroll pan gesture when a drawing tool is active
+      scrollView.isScrollEnabled = (drawingTool == "none")
+      updateDrawingToolOnActiveOverlays()
+    }
+  }
+  var drawingColor: UIColor = .black {
+    didSet { updateDrawingToolOnActiveOverlays() }
+  }
+  var drawingWidth: CGFloat = 4 {
+    didSet { updateDrawingToolOnActiveOverlays() }
+  }
+  private var lastUndoCount = 0
+
+  func undo(count: Int) {
+    guard count != lastUndoCount else { return }
+    lastUndoCount = count
+    // Find page with the latest stroke and remove it
+    var latestPage = -1
+    var latestStrokeId: Int = -1
+    for (page, strokes) in pageStrokes where !strokes.isEmpty {
+      if let last = strokes.last, last.id > latestStrokeId {
+        latestStrokeId = last.id
+        latestPage = page
+      }
+    }
+    guard latestPage >= 0 else { return }
+    pageStrokes[latestPage]?.removeLast()
+    activeDrawingOverlays[latestPage]?.strokes = pageStrokes[latestPage] ?? []
+  }
+
+  private func updateDrawingToolOnActiveOverlays() {
+    for overlay in activeDrawingOverlays.values {
+      overlay.currentTool = drawingTool
+      overlay.currentColor = drawingColor
+      overlay.currentWidth = drawingWidth
+      overlay.isUserInteractionEnabled = (drawingTool != "none")
+    }
+  }
+
   var maxZoom: CGFloat = 5 {
     didSet { scrollView.maximumZoomScale = maxZoom }
   }
   var onLoadComplete = EventDispatcher()
   var onPageChange = EventDispatcher()
   var onError = EventDispatcher()
+  var onStroke = EventDispatcher()
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -400,6 +458,10 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
         imageView.removeFromSuperview()
         recycledImageViews.append(imageView)
       }
+      if let overlay = activeDrawingOverlays.removeValue(forKey: index) {
+        pageStrokes[index] = overlay.strokes
+        overlay.removeFromSuperview()
+      }
       renderedPages.remove(index)
     }
 
@@ -419,15 +481,39 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
           self.renderingPages.remove(index)
           guard self.generation == ticket, self.wantedPages.contains(index),
                 let image else { return }
+          let slot = self.pageSlots[index]
           let imageView = self.recycledImageViews.popLast() ?? UIImageView()
           imageView.contentMode = .scaleToFill
           imageView.backgroundColor = .white
-          imageView.frame = self.pageSlots[index].bounds
+          imageView.frame = slot.bounds
           imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
           imageView.image = image
-          self.pageSlots[index].addSubview(imageView)
+          slot.addSubview(imageView)
           self.activeImageViews[index] = imageView
           self.renderedPages.insert(index)
+
+          // Attach or update the DrawingOverlayView on top of the imageView
+          let overlay: IosDrawingOverlayView
+          if let existing = self.activeDrawingOverlays[index] {
+            overlay = existing
+            slot.bringSubviewToFront(existing)
+          } else {
+            let newOverlay = IosDrawingOverlayView(frame: slot.bounds)
+            newOverlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            newOverlay.strokes = self.pageStrokes[index] ?? []
+            newOverlay.onStrokeEnded = { [weak self] updatedStrokes in
+              guard let self else { return }
+              self.pageStrokes[index] = updatedStrokes
+              self.onStroke(["page": index, "strokeCount": updatedStrokes.count])
+            }
+            slot.addSubview(newOverlay)
+            self.activeDrawingOverlays[index] = newOverlay
+            overlay = newOverlay
+          }
+          overlay.currentTool = self.drawingTool
+          overlay.currentColor = self.drawingColor
+          overlay.currentWidth = self.drawingWidth
+          overlay.isUserInteractionEnabled = (self.drawingTool != "none")
         }
       }
     }
@@ -637,3 +723,132 @@ public final class DoculThumbnailView: ExpoView {
     DoculEngine.shared.releaseView()
   }
 }
+
+// MARK: - Drawing & Annotations Support (iOS / Swift)
+
+struct IosStroke {
+  let id: Int
+  let path: UIBezierPath
+  let color: UIColor
+  let width: CGFloat
+  let isHighlight: Bool
+}
+
+final class IosDrawingOverlayView: UIView {
+  private static var nextStrokeId = 1
+
+  var strokes: [IosStroke] = [] {
+    didSet { setNeedsDisplay() }
+  }
+  var currentTool: String = "pen"
+  var currentColor: UIColor = .black
+  var currentWidth: CGFloat = 4
+  var onStrokeEnded: (([IosStroke]) -> Void)?
+
+  private var currentPath: UIBezierPath?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .clear
+    isOpaque = false
+  }
+
+  required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    backgroundColor = .clear
+    isOpaque = false
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    guard currentTool != "none", let point = touches.first?.location(in: self) else { return }
+    let path = UIBezierPath()
+    path.lineCapStyle = .round
+    path.lineJoinStyle = .round
+    path.move(to: point)
+    currentPath = path
+    setNeedsDisplay()
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+    guard let point = touches.first?.location(in: self), let path = currentPath else { return }
+    path.addLine(to: point)
+    setNeedsDisplay()
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    guard let path = currentPath else { return }
+    if currentTool == "eraser" {
+      eraseNear(path: path)
+    } else {
+      let isHl = (currentTool == "highlighter")
+      let color = isHl ? currentColor.withAlphaComponent(0.35) : currentColor
+      let width = isHl ? currentWidth * 5.0 : currentWidth
+      IosDrawingOverlayView.nextStrokeId += 1
+      let stroke = IosStroke(
+        id: IosDrawingOverlayView.nextStrokeId,
+        path: path,
+        color: color,
+        width: width,
+        isHighlight: isHl
+      )
+      strokes.append(stroke)
+    }
+    currentPath = nil
+    setNeedsDisplay()
+    onStrokeEnded?(strokes)
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+    currentPath = nil
+    setNeedsDisplay()
+  }
+
+  private func eraseNear(path: UIBezierPath) {
+    let eraserRect = path.bounds.insetBy(dx: -15, dy: -15)
+    strokes.removeAll { $0.path.bounds.intersects(eraserRect) }
+  }
+
+  override func draw(_ rect: CGRect) {
+    super.draw(rect)
+    for stroke in strokes {
+      stroke.color.setStroke()
+      stroke.path.lineWidth = stroke.width
+      stroke.path.stroke()
+    }
+    if let current = currentPath, currentTool != "eraser" {
+      let isHl = (currentTool == "highlighter")
+      let color = isHl ? currentColor.withAlphaComponent(0.35) : currentColor
+      let width = isHl ? currentWidth * 5.0 : currentWidth
+      color.setStroke()
+      current.lineWidth = width
+      current.stroke()
+    }
+  }
+}
+
+// MARK: - Color Parsing Helper
+
+extension UIColor {
+  convenience init(hexString: String) {
+    var hex = hexString.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    if hex.hasPrefix("#") { hex.remove(at: hex.startIndex) }
+    var rgbValue: UInt64 = 0
+    Scanner(string: hex).scanHexInt64(&rgbValue)
+    if hex.count == 8 {
+      self.init(
+        red: CGFloat((rgbValue & 0xFF000000) >> 24) / 255.0,
+        green: CGFloat((rgbValue & 0x00FF0000) >> 16) / 255.0,
+        blue: CGFloat((rgbValue & 0x0000FF00) >> 8) / 255.0,
+        alpha: CGFloat(rgbValue & 0x000000FF) / 255.0
+      )
+    } else {
+      self.init(
+        red: CGFloat((rgbValue & 0xFF0000) >> 16) / 255.0,
+        green: CGFloat((rgbValue & 0x00FF00) >> 8) / 255.0,
+        blue: CGFloat(rgbValue & 0x0000FF) / 255.0,
+        alpha: 1.0
+      )
+    }
+  }
+}
+

@@ -17,12 +17,25 @@ export type PdfErrorEvent = {
         message: string;
     };
 };
+export type PdfStrokeEvent = {
+    nativeEvent: {
+        page: number;
+        strokeCount: number;
+    };
+};
+export type DrawingTool = 'none' | 'pen' | 'highlighter' | 'eraser';
 export type PdfViewProps = {
     source: PdfSource;
     maxZoom?: number;
     style?: StyleProp<ViewStyle>;
+    drawingTool?: DrawingTool;
+    drawingColor?: string;
+    drawingWidth?: number;
+    /** Increment to trigger undo — pass Date.now() or a counter */
+    undoCount?: number;
     onLoadComplete?: (event: PdfLoadEvent) => void;
     onPageChange?: (event: PdfPageChangeEvent) => void;
     onError?: (event: PdfErrorEvent) => void;
+    onStroke?: (event: PdfStrokeEvent) => void;
 };
 export declare function PdfView({ source, ...props }: PdfViewProps): import("react").JSX.Element;
