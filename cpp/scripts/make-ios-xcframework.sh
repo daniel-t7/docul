@@ -82,7 +82,8 @@ PLIST
 # Also stage the public PDFium headers next to the xcframework so the
 # podspec does not depend on the gitignored third_party tree.
 PDFIUM_INCLUDE="${REPO_ROOT}/ios/pdfium/include"
-rm -rf "${PDFIUM_INCLUDE}"
-cp -R "${TP}/ios-device-arm64/include" "${PDFIUM_INCLUDE}"
+rm -rf "${REPO_ROOT}/ios/pdfium"
+mkdir -p "${PDFIUM_INCLUDE}"
+cp -R "${TP}/ios-device-arm64/include/." "${PDFIUM_INCLUDE}/"
 
 echo "make-ios-xcframework: wrote ${OUT} and ${PDFIUM_INCLUDE}"
