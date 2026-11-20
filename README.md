@@ -5,10 +5,11 @@ core built on PDFium (chromium/8152).
 
 - Lazy multi-page rendering with viewport prefetch and bitmap recycling
 - Pinch zoom with resolution-aware re-rendering
+- Freehand pen, highlighter and eraser overlay with undo
 - Local files, `file://`, `content://`, inline base64, and HTTPS sources
   with custom headers, download caching, and cancellation
 - Text extraction, search, and link enumeration through the C ABI
-- iOS 17+ and Android (arm64-v8a, armeabi-v7a, x86, x86_64)
+- iOS 16.4+ and Android (arm64-v8a, armeabi-v7a, x86, x86_64)
 
 ## Installation
 
@@ -21,8 +22,10 @@ The published package is self-contained: the npm `prepack` step fetches the
 pinned PDFium binaries, assembles `ios/pdfium.xcframework`, and stages the
 Android `.so` files. No manual native setup is required.
 
-For local development from this repository, see
-`scripts/prepare-package.sh`.
+The library contains custom native code, so Expo Go is not supported — use a
+development build (`npx expo run:android` / `npx expo run:ios`).
+
+For local development from this repository, see `scripts/prepare-package.sh`.
 
 ## Usage
 
@@ -60,6 +63,30 @@ cache directory (keyed by URL + headers, ~100 MB LRU-style eviction), so
 offline reuse works after the first successful fetch. Replacing `source`
 cancels in-flight downloads and renders.
 
+### Drawing
+
+| Prop           | Type                                        | Default  | Notes                          |
+|----------------|---------------------------------------------|----------|--------------------------------|
+| `drawingTool`  | `'none' \| 'pen' \| 'highlighter' \| 'eraser'` | `'none'` | Set to a tool to enable drawing |
+| `drawingColor` | `string`                                    | black    | Any CSS color string           |
+| `drawingWidth` | `number`                                    | `4`      | Stroke width in points         |
+| `undoCount`    | `number`                                    | `0`      | Increment to undo the last stroke |
+| `onStroke`     | `(e) => void`                               | —        | Fires when a stroke ends       |
+
+```tsx
+<PdfView
+  source={source}
+  drawingTool="highlighter"
+  drawingColor="#ffe066"
+  drawingWidth={12}
+  undoCount={undoCount}
+  onStroke={(e) => console.log(e.nativeEvent.page, e.nativeEvent.strokeCount)}
+/>
+```
+
+Strokes are rendered as a view-layer overlay over the PDF pages. They are not
+flattened into the document bytes and are not persisted across reloads.
+
 ### Events and error codes
 
 `onError` delivers `{ code, message }`. Core codes pass through unchanged:
@@ -73,17 +100,18 @@ Bridge-level networking codes:
 - `200` network error, `201` cancelled, `202` invalid response,
   `203` cache error
 
+`onStroke` delivers `{ page, strokeCount }` (page is zero-based).
+
 ## Platform requirements
 
-- iOS 17.0+, Xcode 16+, CocoaPods
+- iOS 16.4+, Xcode 16+, CocoaPods
 - Android API 24+ (Expo defaults), NDK with C++20
 - React Native 0.8x / Expo SDK 5x (new architecture supported)
 
 ## Known limitations
 
-- Rendering only — no annotation editing, AcroForm/XFA, signatures, or
-  text selection UI (see `docs/implementation-plan-mvp-completion.md`,
-  "Deferred after MVP").
+- Freehand strokes are an overlay only — no annotation serialization into the
+  PDF, and no AcroForm/XFA, signature, or text-selection UI.
 - Remote sources are download-then-render; there is no HTTP range streaming.
 - `http://` (cleartext) is not supported.
 
@@ -104,5 +132,4 @@ cmake --preset debug && cmake --build --preset debug
 ctest --test-dir build/debug --output-on-failure
 ```
 
-See `docs/implementation-plan-mvp-completion.md` for the phase plan and
-`cpp/docs/benchmarks.md` for host benchmark numbers.
+See `cpp/docs/benchmarks.md` for host benchmark numbers.

@@ -30,7 +30,15 @@ for pair in ${PAIRS}; do
     exit 1
   }
   mkdir -p "${JNI_LIBS}/${abi}"
-  cp "${so}" "${JNI_LIBS}/${abi}/libpdfium.so"
+  # Use a fresh inode for every ABI. `cp` can leave a hardlink to a Gradle
+  # build intermediate, which npm's tar writer emits as a link entry pointing
+  # outside the package once build output is excluded from the tarball.
+  rm -f "${JNI_LIBS}/${abi}/libpdfium.so"
+  cat "${so}" > "${JNI_LIBS}/${abi}/libpdfium.so"
+  [[ -s "${JNI_LIBS}/${abi}/libpdfium.so" ]] || {
+    echo "stage-android-pdfium: failed to stage ${abi}" >&2
+    exit 1
+  }
   count=$((count + 1))
 done
 

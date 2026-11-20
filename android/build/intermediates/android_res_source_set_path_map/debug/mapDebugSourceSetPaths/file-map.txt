@@ -1,9 +1,0 @@
-expo.modules.docul-pngs-0 /Users/daniel/Documents/Projects/Other/docul/android/build/generated/res/pngs/debug
-expo.modules.docul-updated_navigation_xml-1 /Users/daniel/Documents/Projects/Other/docul/android/build/generated/updated_navigation_xml/debug
-expo.modules.docul-mergeDebugResources-2 /Users/daniel/Documents/Projects/Other/docul/android/build/intermediates/incremental/debug/mergeDebugResources/merged.dir
-expo.modules.docul-mergeDebugResources-3 /Users/daniel/Documents/Projects/Other/docul/android/build/intermediates/incremental/debug/mergeDebugResources/stripped.dir
-expo.modules.docul-debug-4 /Users/daniel/Documents/Projects/Other/docul/android/build/intermediates/merged_res/debug/mergeDebugResources
-expo.modules.docul-debug-5 /Users/daniel/Documents/Projects/Other/docul/android/build/intermediates/packaged_res/debug/packageDebugResources
-expo.modules.docul-debug-6 /Users/daniel/Documents/Projects/Other/docul/android/src/debug/res
-expo.modules.docul-main-7 /Users/daniel/Documents/Projects/Other/docul/android/src/main/res
-gradleHome-0 /Users/daniel/.gradle

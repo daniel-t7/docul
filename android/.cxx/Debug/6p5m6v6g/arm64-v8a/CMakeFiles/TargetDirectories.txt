@@ -1,4 +1,0 @@
-/Users/daniel/Documents/Projects/Other/docul/android/.cxx/Debug/6p5m6v6g/arm64-v8a/CMakeFiles/docul_core.dir
-/Users/daniel/Documents/Projects/Other/docul/android/.cxx/Debug/6p5m6v6g/arm64-v8a/CMakeFiles/docul_jni.dir
-/Users/daniel/Documents/Projects/Other/docul/android/.cxx/Debug/6p5m6v6g/arm64-v8a/CMakeFiles/edit_cache.dir
-/Users/daniel/Documents/Projects/Other/docul/android/.cxx/Debug/6p5m6v6g/arm64-v8a/CMakeFiles/rebuild_cache.dir

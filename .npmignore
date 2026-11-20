@@ -1,0 +1,6 @@
+# Safety net: package.json "files" is the whitelist, but keep generated build
+# output out of the tarball even if the whitelist is widened later.
+android/build/
+android/.cxx/
+cpp/build/
+*.tgz

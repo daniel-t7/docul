@@ -5,6 +5,19 @@
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "source": "src/index.ts",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/daniel-t7/docul.git"
+  },
+  "keywords": [
+    "react-native",
+    "expo",
+    "pdf",
+    "pdfium",
+    "ios",
+    "android"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "jest",
@@ -14,7 +27,12 @@
     "build",
     "src",
     "ios",
-    "android",
+    "android/build.gradle",
+    "android/src/main/AndroidManifest.xml",
+    "android/src/main/java",
+    "android/src/main/cpp",
+    "android/src/main/jniLibs",
+    "android/pdfium/include",
     "cpp/src",
     "cpp/include",
     "docul.podspec",
