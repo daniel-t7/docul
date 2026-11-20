@@ -36,7 +36,7 @@
     "android/pdfium/include",
     "cpp/src",
     "cpp/include",
-    "docul.podspec",
+    "Docul.podspec",
     "expo-module.config.json",
     "LICENSE",
     "README.md",

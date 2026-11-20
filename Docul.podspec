@@ -17,7 +17,8 @@ Pod::Spec.new do |s|
   # Only the pod's own sources. PDFium headers under ios/pdfium/include are
   # consumed through HEADER_SEARCH_PATHS; compiling them as pod sources would
   # duplicate declarations and break the generated umbrella header.
-  s.source_files = 'ios/*.{swift,h,m,mm}', 'cpp/src/*.cpp'
+  s.source_files = 'ios/*.{swift,h,m,mm}', 'cpp/src/*.cpp',
+                   'cpp/include/docul/docul.h', 'cpp/include/docul/docul_types.h'
   s.preserve_paths = 'ios/pdfium/include/**/*.h', 'cpp/include/**/*.h',
                      'cpp/src/**/*.hpp', 'ios/DoculCore.modulemap'
   s.vendored_frameworks = 'ios/pdfium.xcframework'
@@ -26,11 +27,11 @@ Pod::Spec.new do |s|
     'HEADER_SEARCH_PATHS' => '$(inherited) "$(PODS_TARGET_SRCROOT)/ios/pdfium/include" "$(PODS_TARGET_SRCROOT)/cpp/include" "$(PODS_TARGET_SRCROOT)/cpp/src"',
     'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',
     'CLANG_CXX_LIBRARY' => 'libc++',
-    # Expose the C ABI to this pod's Swift sources as the `DoculCore` module.
-    # `s.module_map` must stay unset: CocoaPods has to generate the `Docul`
-    # module that Expo autolinking imports (it copies custom module maps into
-    # Target Support Files, which would break the relative header path).
-    'OTHER_SWIFT_FLAGS' => '$(inherited) -Xcc -fmodule-map-file=$(PODS_TARGET_SRCROOT)/ios/DoculCore.modulemap'
+    # The C ABI is a public pod header (see `s.source_files`), so both this
+    # pod's Swift sources and the app target that compiles
+    # `ExpoModulesProvider.swift` can see the `docul_*` functions without a
+    # custom module map. Setting `s.module_map` would replace CocoaPods'
+    # generated `Docul` module that Expo autolinking imports.
   }
   s.dependency 'ExpoModulesCore'
 end

@@ -1,6 +1,5 @@
 import ExpoModulesCore
 import UIKit
-import DoculCore
 
 struct DoculSource: Record {
   @Field var uri: String = ""
@@ -222,8 +221,15 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
 
   var drawingTool: String = "none" {
     didSet {
-      // Disable scroll pan gesture when a drawing tool is active
-      scrollView.isScrollEnabled = (drawingTool == "none")
+      // Give touches to the drawing overlays instead of the scroll view when
+      // a tool is active. Without this, UIScrollView can delay or cancel the
+      // overlay's touches before a stroke is finished.
+      let drawing = drawingTool != "none"
+      scrollView.isScrollEnabled = !drawing
+      scrollView.panGestureRecognizer.isEnabled = !drawing
+      scrollView.pinchGestureRecognizer?.isEnabled = !drawing
+      scrollView.delaysContentTouches = !drawing
+      scrollView.canCancelContentTouches = !drawing
       updateDrawingToolOnActiveOverlays()
     }
   }
@@ -407,6 +413,14 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
     activeImageViews.values.forEach { $0.removeFromSuperview() }
     recycledImageViews.append(contentsOf: activeImageViews.values)
     activeImageViews.removeAll()
+    // The page slots are recreated below. Detach any drawing overlays and keep
+    // their strokes; scheduleVisibleRenders() will attach fresh overlays to
+    // the new slots with the saved strokes.
+    for (index, overlay) in activeDrawingOverlays {
+      pageStrokes[index] = overlay.strokes
+      overlay.removeFromSuperview()
+    }
+    activeDrawingOverlays.removeAll()
     contentView.subviews.forEach { $0.removeFromSuperview() }
     pageSlots = pageFrames.enumerated().map { index, frame in
       let slot = UIView(frame: frame)
@@ -428,8 +442,11 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
       recycledImageViews.append($0)
     }
     activeImageViews.removeAll()
-    recycledImageViews.append(contentsOf: activeImageViews.values)
-    activeImageViews.removeAll()
+    for (index, overlay) in activeDrawingOverlays {
+      pageStrokes[index] = overlay.strokes
+      overlay.removeFromSuperview()
+    }
+    activeDrawingOverlays.removeAll()
   }
 
   // Renders pages intersecting the visible rect plus a one-viewport prefetch
@@ -496,6 +513,11 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
           let overlay: IosDrawingOverlayView
           if let existing = self.activeDrawingOverlays[index] {
             overlay = existing
+            if existing.superview !== slot {
+              existing.removeFromSuperview()
+              existing.frame = slot.bounds
+              slot.addSubview(existing)
+            }
             slot.bringSubviewToFront(existing)
           } else {
             let newOverlay = IosDrawingOverlayView(frame: slot.bounds)
@@ -588,6 +610,9 @@ public final class DoculPdfView: ExpoView, UIScrollViewDelegate {
     pageSlots = []
     activeImageViews.removeAll()
     recycledImageViews.removeAll()
+    activeDrawingOverlays.values.forEach { $0.removeFromSuperview() }
+    activeDrawingOverlays.removeAll()
+    pageStrokes.removeAll()
     renderedPages.removeAll()
     renderingPages.removeAll()
     wantedPages.removeAll()

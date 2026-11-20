@@ -4,7 +4,7 @@ Run before every npm publish.
 
 ## 1. Versioning
 
-- [ ] Bump `version` in `package.json`, `docul.podspec`, and
+- [ ] Bump `version` in `package.json`, `Docul.podspec`, and
       `android/build.gradle` (`versionName`) together (SemVer).
 - [ ] If the C ABI or native view contract changed, treat it as breaking.
 

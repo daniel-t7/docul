@@ -16,7 +16,7 @@ android/.cxx/
 cpp/build/
 example/android/build/
 example/android/.cxx/
-example/ios/Pods/
+example/ios/
 example/.expo/
 
 # Local IDE / tooling
