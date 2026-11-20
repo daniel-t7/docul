@@ -1,9 +1,16 @@
+require 'json'
+
+package = JSON.parse(File.read(File.join(__dir__, 'package.json')))
+
 Pod::Spec.new do |s|
   s.name = 'Docul'
-  s.version = '0.1.0'
-  s.summary = 'High-performance PDF rendering for Expo'
+  s.version = package['version']
+  s.summary = package['description']
+  s.description = package['description']
+  s.license = { :type => package['license'] || 'MIT', :file => 'LICENSE' }
+  s.author = package['author'] || 'daniel-t7'
   s.homepage = 'https://github.com/daniel-t7/docul'
-  s.source = { :path => '.' }
+  s.source = { :git => 'https://github.com/daniel-t7/docul.git', :tag => "v#{s.version}" }
   s.platforms = { :ios => '16.4' }
   s.swift_version = '5.9'
   s.static_framework = true

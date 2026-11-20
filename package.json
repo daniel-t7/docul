@@ -6,6 +6,7 @@
   "types": "build/index.d.ts",
   "source": "src/index.ts",
   "license": "MIT",
+  "author": "daniel-t7",
   "repository": {
     "type": "git",
     "url": "https://github.com/daniel-t7/docul.git"
