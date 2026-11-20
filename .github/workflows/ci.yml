@@ -126,6 +126,16 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 26.3
+        # Expo SDK 58 ships SwiftPM packages (expo, expo-modules-jsi,
+        # expo-constants, @expo/log-box, expo-modules-macros) whose Package.swift
+        # declares swift-tools-version 6.2. The runner's default Xcode 16.4 has
+        # Swift 6.1, so the nested xcodebuild that compiles ExpoModulesJSI fails
+        # with "package 'apple' is using Swift tools version 6.2.0".
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          xcrun swiftc --version
       - uses: actions/setup-node@v4
         with:
           node-version: 20

@@ -104,7 +104,7 @@ Bridge-level networking codes:
 
 ## Platform requirements
 
-- iOS 16.4+, Xcode 16+, CocoaPods
+- iOS 16.4+, Xcode 26+, CocoaPods (Expo SDK 58's SwiftPM packages require Swift 6.2)
 - Android API 24+ (Expo defaults), NDK with C++20
 - React Native 0.8x / Expo SDK 5x (new architecture supported)
 
