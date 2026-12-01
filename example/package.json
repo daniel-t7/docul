@@ -12,7 +12,7 @@
     "preios": "npm --prefix .. run build"
   },
   "dependencies": {
-    "docul": "file:..",
+    "docul-sdk": "file:..",
     "expo": "~58.0.23",
     "expo-asset": "~58.0.0",
     "react": "19.3.1",

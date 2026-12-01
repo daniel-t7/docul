@@ -40,5 +40,5 @@ Run before every npm publish.
 ## 5. Publish
 
 - [ ] `npm publish` (or `npm publish --tag next` for prereleases).
-- [ ] Smoke-test `npm install docul` in a clean consumer project.
+- [ ] Smoke-test `npm install docul-sdk` in a clean consumer project.
 - [ ] Tag the release commit.

@@ -14,7 +14,7 @@ core built on PDFium (chromium/8152).
 ## Installation
 
 ```sh
-npm install docul
+npm install docul-sdk
 npx expo prebuild
 ```
 
@@ -30,7 +30,7 @@ For local development from this repository, see `scripts/prepare-package.sh`.
 ## Usage
 
 ```tsx
-import { PdfView, PdfThumbnail } from 'docul';
+import { PdfView, PdfThumbnail } from 'docul-sdk';
 
 <PdfView
   source={{

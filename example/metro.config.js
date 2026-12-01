@@ -32,7 +32,7 @@ const expoPrettyFormat = path.dirname(
 );
 
 config.resolver.extraNodeModules = {
-  docul: workspaceRoot,
+  'docul-sdk': workspaceRoot,
   'pretty-format': expoPrettyFormat,
 };
 

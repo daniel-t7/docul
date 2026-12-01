@@ -8,7 +8,7 @@ import {
   SafeAreaView,
   StatusBar,
 } from 'react-native';
-import { PdfView, DrawingTool } from 'docul';
+import { PdfView, DrawingTool } from 'docul-sdk';
 
 const COLORS = [
   { label: 'Black', value: '#1C1C1E' },

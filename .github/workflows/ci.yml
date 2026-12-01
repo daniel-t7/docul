@@ -35,7 +35,7 @@ jobs:
         run: npm pack
       - name: Verify packaged native artifacts
         run: |
-          tarball="$(ls -1t docul-*.tgz | head -n 1)"
+          tarball="$(ls -1t docul-sdk-*.tgz | head -n 1)"
           echo "tarball: ${tarball}"
           tar -tzf "${tarball}" > pack-contents.txt
           grep -qx "package/build/index.js" pack-contents.txt
@@ -56,7 +56,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: npm-package
-          path: docul-*.tgz
+          path: docul-sdk-*.tgz
 
   cpp:
     runs-on: macos-15

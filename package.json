@@ -1,5 +1,5 @@
 {
-  "name": "docul",
+  "name": "docul-sdk",
   "version": "0.1.0",
   "description": "High-performance PDF rendering for React Native and Expo",
   "main": "build/index.js",
