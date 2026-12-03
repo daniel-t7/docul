@@ -1,5 +1,11 @@
 # docul
 
+![React Native](https://badgen.net/badge/React%20Native/0.88/black?icon=react)
+![Expo](https://badgen.net/badge/Expo/58/black?icon=expo)
+![TypeScript](https://badgen.net/badge/TypeScript/6/black?icon=typescript)
+![C++](https://badgen.net/badge/C%2B%2B/20/black?icon=cplusplus)
+![PDFium](https://badgen.net/badge/PDFium/chromium%2F8152/black)
+
 High-performance PDF rendering for React Native and Expo, backed by a C++
 core built on PDFium (chromium/8152).
 
